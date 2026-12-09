@@ -1,0 +1,209 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import http from "node:http";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { analyzeTokenRisk } from "../src/riskEngine.js";
+import { routeRequest } from "../src/router.js";
+import { buildZipBuffer, getKitManifest, issueOrderToken, verifyOnChainStablecoinOrder, verifyOrderToken } from "../src/txVerifier.js";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const USDC_BASE = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
+const SCAM_ADDR = "0x1111111111111111111111111111111111111111";
+
+function mockFetch(url, opts = {}) {
+  const u = String(url);
+  if (u.includes("gopluslabs.io")) {
+    const isScam = u.toLowerCase().includes(SCAM_ADDR);
+    const addr = isScam ? SCAM_ADDR : USDC_BASE;
+    return Promise.resolve(
+      new Response(
+        JSON.stringify({
+          code: 1,
+          result: {
+            [addr]: isScam
+              ? {
+                  token_name: "RugCoin",
+                  token_symbol: "RUG",
+                  is_honeypot: "1",
+                  is_open_source: "0",
+                  owner_change_balance: "1",
+                  buy_tax: "0.05",
+                  sell_tax: "0.99",
+                  holder_count: "42",
+                  holders: [{ percent: "0.85" }],
+                }
+              : {
+                  token_name: "USD Coin",
+                  token_symbol: "USDC",
+                  is_honeypot: "0",
+                  is_open_source: "1",
+                  is_proxy: "1",
+                  buy_tax: "0",
+                  sell_tax: "0",
+                  holder_count: "2500000",
+                  holders: [{ percent: "0.05" }],
+                },
+          },
+        }),
+        { status: 200 }
+      )
+    );
+  }
+  if (u.includes("dexscreener.com")) {
+    const isScam = u.toLowerCase().includes(SCAM_ADDR);
+    return Promise.resolve(
+      new Response(
+        JSON.stringify({
+          pairs: isScam
+            ? [{ chainId: "base", dexId: "uniswap", liquidity: { usd: 900 }, volume: { h24: 45000 } }]
+            : [{ chainId: "base", dexId: "aerodrome", liquidity: { usd: 85000000 }, volume: { h24: 120000000 }, priceUsd: "1.00" }],
+        }),
+        { status: 200 }
+      )
+    );
+  }
+  if (u.includes("honeypot.is")) {
+    const isScam = u.toLowerCase().includes(SCAM_ADDR);
+    return Promise.resolve(
+      new Response(
+        JSON.stringify({
+          token: { name: isScam ? "RugCoin" : "USD Coin", symbol: isScam ? "RUG" : "USDC", totalHolders: isScam ? 42 : 2500000 },
+          honeypotResult: { isHoneypot: isScam, honeypotReason: isScam ? "Execution reverted on transfer" : null },
+          simulationResult: { buyTax: isScam ? 5 : 0, sellTax: isScam ? 99 : 0, transferTax: 0 },
+        }),
+        { status: 200 }
+      )
+    );
+  }
+  // Mock EVM RPC
+  const body = opts.body ? JSON.parse(opts.body) : {};
+  if (body.method === "eth_getCode") {
+    return Promise.resolve(new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: "0x60806040" }), { status: 200 }));
+  }
+  if (body.method === "eth_getTransactionReceipt") {
+    return Promise.resolve(
+      new Response(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          result: {
+            status: "0x1",
+            logs: [
+              {
+                address: "0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9",
+                topics: [
+                  "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                  "0x000000000000000000000000aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "0x000000000000000000000000240c74a953fc04fe8cd713c68b53e94d9b449f8c",
+                ],
+                data: "0x" + (29_000_000n).toString(16).padStart(64, "0"),
+              },
+            ],
+          },
+        }),
+        { status: 200 }
+      )
+    );
+  }
+  return Promise.resolve(new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: "0x" }), { status: 200 }));
+}
+
+// 1. Safe token vs Honeypot detection
+const safeRes = await analyzeTokenRisk({ chain: "base", address: USDC_BASE }, { fetchFn: mockFetch });
+assert.equal(safeRes.ok, true);
+assert.equal(safeRes.verdict, "ALLOW");
+assert.ok(safeRes.safetyScore >= 85);
+
+const scamRes = await analyzeTokenRisk({ chain: "base", address: SCAM_ADDR }, { fetchFn: mockFetch });
+assert.equal(scamRes.ok, true);
+assert.equal(scamRes.verdict, "BLOCK");
+assert.equal(scamRes.preTradeGuard.allowSwap, false);
+assert.ok(scamRes.safetyScore < 30);
+
+// 2. Arbitrum USDT order verification + HMAC + ZIP structure
+const txRes = await verifyOnChainStablecoinOrder({
+  txHash: "0x" + "a".repeat(64),
+  chain: "arbitrum",
+  fetchFn: mockFetch,
+});
+assert.equal(txRes.verified, true);
+assert.equal(txRes.token, "USDT");
+assert.equal(txRes.amountUsd, 29);
+const tokCheck = verifyOrderToken(txRes.orderToken);
+assert.equal(tokCheck.valid, true);
+const zip = buildZipBuffer();
+assert.equal(zip.readUInt32LE(0), 0x04034b50);
+assert.equal(getKitManifest().totalFiles, 8);
+
+// 3. HTTP router tests (402-first GET/POST, HEAD, MCP, discovery, download)
+const srv = http.createServer((req, res) => routeRequest(req, res, { fetchFn: mockFetch }));
+await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+const port = srv.address().port;
+const base = `http://127.0.0.1:${port}`;
+
+try {
+  const headRoot = await fetch(`${base}/`, { method: "HEAD" });
+  assert.equal(headRoot.status, 200);
+  const headMap = await fetch(`${base}/sitemap.xml`, { method: "HEAD" });
+  assert.equal(headMap.status, 200);
+
+  const sample = await (await fetch(`${base}/api/sample/token-risk`)).json();
+  assert.equal(sample.sample, true);
+  assert.equal(sample.verdict, "ALLOW");
+
+  const unpaidGet = await fetch(`${base}/api/token-risk`);
+  assert.equal(unpaidGet.status, 402);
+  assert.ok(unpaidGet.headers.get("payment-required"));
+  assert.ok((unpaidGet.headers.get("access-control-expose-headers") || "").includes("PAYMENT-REQUIRED"));
+
+  const unpaidPost = await fetch(`${base}/api/pool-audit`, { method: "POST", body: "{}" });
+  assert.equal(unpaidPost.status, 402);
+
+  const badPaid = await fetch(`${base}/api/token-risk?address=not-an-address`, {
+    headers: { "PAYMENT-SIGNATURE": Buffer.from(JSON.stringify({ x402Version: 2 })).toString("base64") },
+  });
+  assert.equal(badPaid.status, 400);
+
+  const mcpList = await (
+    await fetch(`${base}/mcp`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
+    })
+  ).json();
+  assert.equal(mcpList.result.tools.length, 4);
+  assert.equal(mcpList.result.tools[0].annotations.readOnlyHint, true);
+
+  const x402Doc = await (await fetch(`${base}/.well-known/x402.json`)).json();
+  assert.ok(x402Doc.sampleUrl.includes("/api/sample/token-risk"));
+
+  const tok = issueOrderToken({ payer: "0x1", chain: "base", txHash: "0x2", amountUsd: 29 });
+  const zipRes = await fetch(`${base}/api/download-kit?token=${encodeURIComponent(tok)}`);
+  assert.equal(zipRes.status, 200);
+  const tmpZip = path.join(__dirname, "tmp-test.zip");
+  fs.writeFileSync(tmpZip, Buffer.from(await zipRes.arrayBuffer()));
+  fs.unlinkSync(tmpZip);
+} finally {
+  srv.close();
+}
+
+// 4. stdio MCP roundtrip
+await new Promise((resolve, reject) => {
+  const child = spawn("node", [path.resolve(__dirname, "../bin/cli.mjs"), "--stdio"], {
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+  let out = "";
+  child.stdout.on("data", (d) => {
+    out += d.toString();
+    if (out.includes("scan_token_risk")) {
+      child.kill();
+      resolve();
+    }
+  });
+  child.on("error", reject);
+  child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 9, method: "tools/list", params: {} }) + "\n");
+});
+
+console.log("ALL TOKENRISK TESTS PASSED");

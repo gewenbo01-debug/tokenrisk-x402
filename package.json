@@ -1,0 +1,26 @@
+{
+  "name": "tokenrisk-x402",
+  "version": "1.0.0",
+  "description": "Multi-oracle EVM & Base token honeypot, rug-pull, tax, bytecode & DEX liquidity risk engine. Free quick scan + $0.005 Base USDC x402 API, MCP server & $29 DeFi Bot Guard Kit.",
+  "type": "module",
+  "main": "server.js",
+  "bin": {
+    "tokenrisk-x402": "bin/cli.mjs"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test/verify.mjs"
+  },
+  "keywords": [
+    "token-risk",
+    "honeypot-checker",
+    "rug-pull-detector",
+    "base-usdc",
+    "defi-security",
+    "x402",
+    "mcp",
+    "a2a",
+    "dexscreener"
+  ],
+  "license": "MIT"
+}

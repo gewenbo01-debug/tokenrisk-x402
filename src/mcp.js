@@ -1,0 +1,195 @@
+/**
+ * Streamable HTTP + stdio MCP Server for TokenRisk x402 (4 read-only annotated tools).
+ */
+
+import { SERVICE_ID, SERVICE_NAME, SERVICE_VERSION } from "./config.js";
+import { analyzeTokenRisk } from "./riskEngine.js";
+
+const READONLY_ANNOTATIONS = {
+  readOnlyHint: true,
+  destructiveHint: false,
+  idempotentHint: true,
+  openWorldHint: true,
+};
+
+export const MCP_TOOLS = [
+  {
+    name: "scan_token_risk",
+    description:
+      "Run a multi-oracle ERC-20 security audit across GoPlus, Honeypot.is, DexScreener, and live EVM RPC. Returns safetyScore (0-100), ALLOW/WARN/BLOCK verdict, buy/sell taxes, ownership flags, and liquidity USD.",
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["address"],
+      properties: {
+        chain: {
+          type: "string",
+          description: "EVM chain: base, ethereum, arbitrum, optimism, polygon, or bsc (default: base)",
+        },
+        address: {
+          type: "string",
+          description: "ERC-20 token contract address (0x + 40 hex chars)",
+        },
+      },
+    },
+  },
+  {
+    name: "audit_dex_liquidity",
+    description:
+      "Inspect a token's DEX pairs on DexScreener + holder/LP lock telemetry to flag thin liquidity, wash-volume anomalies, and top-5 whale concentration.",
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["address"],
+      properties: {
+        chain: { type: "string", description: "EVM chain (default: base)" },
+        address: { type: "string", description: "ERC-20 token contract address" },
+      },
+    },
+  },
+  {
+    name: "check_honeypot_simulation",
+    description:
+      "Check simulated swap execution taxes (buyTaxPct, sellTaxPct, transferTaxPct) and honeypot sell-lock risk before executing a DEX swap.",
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["address"],
+      properties: {
+        chain: { type: "string", description: "EVM chain (default: base)" },
+        address: { type: "string", description: "ERC-20 token contract address" },
+      },
+    },
+  },
+  {
+    name: "pretrade_bot_guard",
+    description:
+      "Return an autonomous trading-bot circuit-breaker verdict (allowSwap boolean, recommendedMaxSlippagePct, maxSuggestedPositionUsd, and circuitBreakerReasons).",
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["address"],
+      properties: {
+        chain: { type: "string", description: "EVM chain (default: base)" },
+        address: { type: "string", description: "ERC-20 token contract address" },
+      },
+    },
+  },
+];
+
+export async function handleMcpRequest(body, deps = {}) {
+  if (!body || typeof body !== "object") {
+    return { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid JSON-RPC request" } };
+  }
+
+  const { id = null, method, params = {} } = body;
+  const fetchFn = deps.fetchFn || fetch;
+
+  if (method === "initialize") {
+    return {
+      jsonrpc: "2.0",
+      id,
+      result: {
+        protocolVersion: "2025-03-26",
+        capabilities: { tools: { listChanged: false } },
+        serverInfo: { name: SERVICE_NAME, title: SERVICE_ID, version: SERVICE_VERSION },
+      },
+    };
+  }
+
+  if (method === "notifications/initialized" || method === "ping") {
+    return { jsonrpc: "2.0", id, result: {} };
+  }
+
+  if (method === "tools/list") {
+    return { jsonrpc: "2.0", id, result: { tools: MCP_TOOLS } };
+  }
+
+  if (method === "tools/call") {
+    const toolName = params?.name;
+    const args = params?.arguments || {};
+
+    try {
+      const scan = await analyzeTokenRisk(
+        { chain: args.chain || "base", address: args.address },
+        { fetchFn }
+      );
+      if (!scan.ok) {
+        return {
+          jsonrpc: "2.0",
+          id,
+          result: {
+            isError: true,
+            content: [{ type: "text", text: `Validation error: ${scan.error}` }],
+          },
+        };
+      }
+
+      let payload;
+      if (toolName === "scan_token_risk") {
+        payload = scan;
+      } else if (toolName === "audit_dex_liquidity") {
+        payload = {
+          chain: scan.chain,
+          address: scan.address,
+          symbol: scan.symbol,
+          safetyScore: scan.safetyScore,
+          verdict: scan.verdict,
+          liquidity: scan.liquidity,
+          holders: scan.holders,
+          redFlags: scan.redFlags,
+        };
+      } else if (toolName === "check_honeypot_simulation") {
+        payload = {
+          chain: scan.chain,
+          address: scan.address,
+          symbol: scan.symbol,
+          verdict: scan.verdict,
+          taxes: scan.taxes,
+          ownership: {
+            isOpenSource: scan.ownership.isOpenSource,
+            isBlacklisted: scan.ownership.isBlacklisted,
+            isPaused: scan.ownership.isPaused,
+            ownerChangeBalance: scan.ownership.ownerChangeBalance,
+          },
+          redFlags: scan.redFlags,
+        };
+      } else if (toolName === "pretrade_bot_guard") {
+        payload = {
+          chain: scan.chain,
+          address: scan.address,
+          symbol: scan.symbol,
+          safetyScore: scan.safetyScore,
+          grade: scan.grade,
+          preTradeGuard: scan.preTradeGuard,
+        };
+      } else {
+        return { jsonrpc: "2.0", id, error: { code: -32601, message: `Unknown MCP tool: ${toolName}` } };
+      }
+
+      return {
+        jsonrpc: "2.0",
+        id,
+        result: {
+          content: [{ type: "text", text: JSON.stringify(payload, null, 2) }],
+          structuredContent: payload,
+        },
+      };
+    } catch (err) {
+      return {
+        jsonrpc: "2.0",
+        id,
+        result: {
+          isError: true,
+          content: [{ type: "text", text: `Error: ${err.message}` }],
+        },
+      };
+    }
+  }
+
+  return { jsonrpc: "2.0", id, error: { code: -32601, message: `Method not found: ${method}` } };
+}

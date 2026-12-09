@@ -1,0 +1,248 @@
+/**
+ * x402 Payment Required (v2 + v1 normalized) verification & settlement via PayAI Facilitator on Base Mainnet.
+ */
+
+import { BASE_USDC_ADDRESS, FACILITATOR_URL, PAYMENT_PORTAL, PAY_TO_ADDRESS } from "./config.js";
+
+export function buildPaymentRequirements({ amountAtomic, resourceUrl, description }) {
+  return {
+    scheme: "exact",
+    network: "eip155:8453",
+    amount: String(amountAtomic),
+    asset: BASE_USDC_ADDRESS,
+    payTo: PAY_TO_ADDRESS,
+    maxTimeoutSeconds: 120,
+    extra: {
+      name: "USD Coin",
+      version: "2",
+      resource: resourceUrl,
+      description,
+    },
+  };
+}
+
+export function buildPaymentRequiredBody({
+  amountAtomic,
+  resourceUrl,
+  description,
+  routePath = "/api/token-risk",
+}) {
+  const requirements = buildPaymentRequirements({ amountAtomic, resourceUrl, description });
+  const priceUsd = (Number(amountAtomic) / 1e6).toFixed(4).replace(/0+$/, "").replace(/\.$/, "");
+
+  return {
+    x402Version: 2,
+    error: "Payment Required",
+    message: `This endpoint requires $${priceUsd} USDC on Base (eip155:8453) via x402.`,
+    resource: {
+      url: resourceUrl,
+      description,
+      mimeType: "application/json",
+    },
+    accepts: [requirements],
+    extensions: {
+      bazaar: {
+        name: "TokenRisk x402",
+        discoverable: true,
+        category: "verification",
+        tags: [
+          "token-risk",
+          "honeypot",
+          "rug-pull",
+          "base-usdc",
+          "defi-security",
+          "dexscreener",
+          "mcp",
+          "x402",
+        ],
+        info: {
+          input: {
+            type: "http",
+            method: "GET",
+            queryParams: {
+              chain: "base",
+              address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+            },
+            headers: {
+              "PAYMENT-SIGNATURE": "x402 EIP-3009 USDC payment signature (Base mainnet)",
+            },
+          },
+          output: {
+            type: "json",
+            example: {
+              chain: "base",
+              address: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+              symbol: "USDC",
+              safetyScore: 98,
+              riskScore: 2,
+              grade: "A",
+              verdict: "ALLOW",
+              taxes: { buyTaxPct: 0, sellTaxPct: 0, transferTaxPct: 0 },
+              liquidity: { totalLiquidityUsd: 250000000, volume24hUsd: 420000000 },
+              preTradeGuard: { allowSwap: true, recommendedMaxSlippagePct: 0.5 },
+            },
+          },
+        },
+        schema: {
+          $schema: "https://json-schema.org/draft/2020-12/schema",
+          type: "object",
+          properties: {
+            input: {
+              type: "object",
+              properties: {
+                method: { type: "string", const: "GET" },
+                queryParams: {
+                  type: "object",
+                  properties: {
+                    chain: {
+                      type: "string",
+                      description: "Target EVM chain: base, ethereum, arbitrum, optimism, polygon, bsc",
+                    },
+                    address: {
+                      type: "string",
+                      description: "ERC-20 token contract address (0x + 40 hex chars)",
+                    },
+                  },
+                  required: ["address"],
+                },
+              },
+              required: ["method", "queryParams"],
+            },
+            output: {
+              type: "object",
+              properties: {
+                type: { type: "string", const: "json" },
+                example: { type: "object" },
+              },
+            },
+          },
+        },
+      },
+    },
+    human_fallback: {
+      payment_portal: PAYMENT_PORTAL,
+      ens: "gewenbo.eth",
+      wallet: PAY_TO_ADDRESS,
+      route: routePath,
+      note: "For the $29 DeFi Bot Pre-Trade Guard Kit ZIP, visit https://tokenrisk.psyverse.fun/#checkout or https://psyverse.fun/payment.",
+    },
+  };
+}
+
+export function encodeBase64Json(obj) {
+  return Buffer.from(JSON.stringify(obj), "utf8").toString("base64");
+}
+
+export function extractPaymentHeader(headers, meta = null) {
+  const rawV2 = headers["payment-signature"] || headers["PAYMENT-SIGNATURE"];
+  const rawV1 = headers["x-payment"] || headers["X-PAYMENT"];
+  const raw = rawV2 || rawV1;
+  if (!raw) return null;
+  try {
+    const json = Buffer.from(String(raw).trim(), "base64").toString("utf8");
+    return { version: rawV2 ? 2 : 1, payload: JSON.parse(json), raw };
+  } catch {
+    if (meta) meta.parseError = true;
+    return null;
+  }
+}
+
+export async function verifyAndSettleX402({
+  headers,
+  amountAtomic,
+  resourceUrl,
+  description,
+  fetchFn = fetch,
+  preVerifyFn = null,
+}) {
+  const meta = { parseError: false };
+  const parsed = extractPaymentHeader(headers, meta);
+  if (!parsed) {
+    return {
+      ok: false,
+      reason: meta.parseError ? "malformed_payment_header" : "missing_payment_header",
+    };
+  }
+
+  if (typeof preVerifyFn === "function") {
+    const pre = await preVerifyFn();
+    if (pre && pre.ok === false) {
+      return {
+        ok: false,
+        reason: pre.reason || "invalid_request_before_settlement",
+        detail: pre.detail || "Invalid request input; payment was not settled.",
+        statusCode: pre.statusCode || 400,
+      };
+    }
+  }
+
+  const requirements = buildPaymentRequirements({ amountAtomic, resourceUrl, description });
+  const payloadObj = parsed.payload;
+  const accepted =
+    payloadObj && typeof payloadObj === "object"
+      ? {
+          scheme: payloadObj.accepted?.scheme || requirements.scheme,
+          network: payloadObj.accepted?.network || payloadObj.network || requirements.network,
+          amount: String(payloadObj.accepted?.amount || requirements.amount),
+          asset: payloadObj.accepted?.asset || requirements.asset,
+          payTo: payloadObj.accepted?.payTo || requirements.payTo,
+          maxTimeoutSeconds: payloadObj.accepted?.maxTimeoutSeconds || requirements.maxTimeoutSeconds,
+          extra: payloadObj.accepted?.extra || requirements.extra,
+        }
+      : requirements;
+
+  const normalizedPayload =
+    payloadObj && typeof payloadObj === "object" && !payloadObj.accepted
+      ? { ...payloadObj, x402Version: payloadObj.x402Version || parsed.version, accepted }
+      : payloadObj;
+
+  const body = JSON.stringify({
+    x402Version: parsed.version,
+    paymentPayload: normalizedPayload,
+    paymentRequirements: requirements,
+  });
+
+  try {
+    const verifyRes = await fetchFn(`${FACILITATOR_URL}/verify`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body,
+    });
+    const verifyJson = await verifyRes.json().catch(() => ({}));
+    if (!verifyRes.ok || verifyJson.isValid === false) {
+      return {
+        ok: false,
+        reason: verifyJson.invalidReason || verifyJson.error || "payment_verification_failed",
+        detail: verifyJson,
+      };
+    }
+
+    const settleRes = await fetchFn(`${FACILITATOR_URL}/settle`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body,
+    });
+    const settleJson = await settleRes.json().catch(() => ({}));
+    if (!settleRes.ok || settleJson.success === false) {
+      return {
+        ok: false,
+        reason: settleJson.errorReason || settleJson.error || "payment_settlement_failed",
+        detail: settleJson,
+      };
+    }
+
+    return {
+      ok: true,
+      version: parsed.version,
+      settlement: settleJson,
+      payer: verifyJson.payer || settleJson.payer || null,
+      txHash: settleJson.transaction || settleJson.txHash || null,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      reason: "facilitator_unreachable",
+      detail: err.message,
+    };
+  }
+}

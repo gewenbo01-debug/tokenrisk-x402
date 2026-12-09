@@ -1,0 +1,16 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.gewenbo01-debug/tokenrisk-x402",
+  "description": "Multi-oracle EVM & Base token honeypot, rug-pull, tax, bytecode & DEX liquidity risk engine via MCP and x402.",
+  "repository": {
+    "url": "https://github.com/gewenbo01-debug/tokenrisk-x402",
+    "source": "github"
+  },
+  "version": "1.0.0",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://tokenrisk.psyverse.fun/mcp"
+    }
+  ]
+}
