@@ -18,7 +18,7 @@ export function buildX402Discovery(baseUrl = CANONICAL_URL) {
     amountAtomic: PRICING.tokenRiskAtomic,
     resourceUrl: `${baseUrl}/api/token-risk`,
     description:
-      "Multi-oracle EVM/Base token honeypot, rug-pull, tax, bytecode & DEX liquidity audit ($0.005 Base USDC).",
+      "Multi-oracle Base, EVM & Solana SPL token honeypot, rug-pull, tax, RugCheck & DEX liquidity guard ($0.005 Base USDC).",
   });
 
   return {
@@ -51,7 +51,7 @@ export function buildMcpDiscovery(baseUrl = CANONICAL_URL) {
     title: SERVICE_NAME,
     version: SERVICE_VERSION,
     description:
-      "Multi-oracle EVM & Base token honeypot, rug-pull, tax, bytecode & DEX liquidity risk engine.",
+      "Multi-oracle Base, EVM & Solana SPL token honeypot, rug-pull, tax & DEX liquidity risk engine.",
     url: baseUrl,
     remotes: [
       {
@@ -66,7 +66,7 @@ export function buildAgentCard(baseUrl = CANONICAL_URL) {
   return {
     name: SERVICE_NAME,
     description:
-      "Autonomous DeFi pre-trade safety oracle. Evaluates ERC-20 tokens across Base, Ethereum, Arbitrum, Optimism, Polygon & BSC using GoPlus, Honeypot.is, DexScreener, and live EVM RPC to return a deterministic ALLOW/WARN/BLOCK verdict.",
+      "Autonomous DeFi pre-trade safety oracle for Base, EVM & Solana SPL tokens. Aggregates GoPlus, Honeypot.is, RugCheck, DexScreener, and live RPC to return a deterministic ALLOW/WARN/BLOCK verdict.",
     url: `${baseUrl}/api/token-risk`,
     version: SERVICE_VERSION,
     provider: {
@@ -85,11 +85,11 @@ export function buildAgentCard(baseUrl = CANONICAL_URL) {
         id: "token-rug-honeypot-audit",
         name: "Multi-Oracle Token Honeypot & Rug-Pull Audit",
         description:
-          "Return buy/sell taxes, owner privileges, bytecode flags, DEX liquidity depth, and a pre-trade ALLOW/WARN/BLOCK verdict for any ERC-20 address.",
-        tags: ["token-risk", "honeypot", "rug-pull", "defi-security", "base-usdc"],
+          "Return buy/sell taxes, owner/mint/freeze privileges, bytecode flags, DEX liquidity depth, and a pre-trade ALLOW/WARN/BLOCK verdict for any Base/EVM ERC-20 or Solana SPL mint.",
+        tags: ["token-risk", "honeypot", "rug-pull", "solana", "defi-security", "base-usdc"],
         examples: [
           "chain=base&address=0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-          "chain=base&address=0x940181a94A35A4569E4529A3CDfB74e38FD98631",
+          "chain=solana&address=EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
         ],
       },
     ],
@@ -110,7 +110,7 @@ export function buildOpenApiSpec(baseUrl = CANONICAL_URL) {
       title: `${SERVICE_NAME} API`,
       version: SERVICE_VERSION,
       description:
-        "Zero-API-key multi-oracle EVM & Base token honeypot, rug-pull, tax, bytecode & DEX liquidity risk API.",
+        "Zero-API-key multi-oracle Base, EVM & Solana SPL token honeypot, rug-pull, tax, RugCheck & DEX liquidity risk API.",
     },
     servers: [{ url: baseUrl }],
     paths: {
@@ -211,10 +211,11 @@ export function buildOpenApiSpec(baseUrl = CANONICAL_URL) {
 
 export function buildLlmsTxt(baseUrl = CANONICAL_URL) {
   return `# ${SERVICE_NAME}
-> Multi-oracle EVM & Base token honeypot, rug-pull, tax & DEX liquidity risk API ($0.005 Base USDC via x402, or $29 self-hosted kit).
+> Multi-oracle Base, EVM & Solana SPL token honeypot, rug-pull, tax & DEX liquidity risk API ($0.005 Base USDC via x402, or $29 self-hosted kit).
 
 ## Endpoints
-- Free Quick Scan: GET ${baseUrl}/api/token-quick?chain=base&address=0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913
+- Free Quick Scan (Base): GET ${baseUrl}/api/token-quick?chain=base&address=0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913
+- Free Quick Scan (Solana SPL): GET ${baseUrl}/api/token-quick?chain=solana&address=EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v
 - Free Sample Output: GET ${baseUrl}/api/sample/token-risk
 - Paid x402 Token Risk Audit ($0.005 Base USDC): GET/POST ${baseUrl}/api/token-risk?chain=base&address=0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913
 - Paid x402 Pool Liquidity Audit ($0.015 Base USDC): GET/POST ${baseUrl}/api/pool-audit?chain=base&address=0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913

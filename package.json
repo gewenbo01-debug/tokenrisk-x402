@@ -1,7 +1,7 @@
 {
   "name": "tokenrisk-x402",
-  "version": "1.0.0",
-  "description": "Multi-oracle EVM & Base token honeypot, rug-pull, tax, bytecode & DEX liquidity risk engine. Free quick scan + $0.005 Base USDC x402 API, MCP server & $29 DeFi Bot Guard Kit.",
+  "version": "1.1.0",
+  "description": "Multi-oracle Base, EVM & Solana SPL token honeypot, rug-pull, tax, RugCheck & DEX liquidity risk engine. Free quick scan + $0.005 Base USDC x402 API, MCP server & $29 DeFi Bot Guard Kit.",
   "type": "module",
   "main": "server.js",
   "bin": {

@@ -16,7 +16,7 @@ export const MCP_TOOLS = [
   {
     name: "scan_token_risk",
     description:
-      "Run a multi-oracle ERC-20 security audit across GoPlus, Honeypot.is, DexScreener, and live EVM RPC. Returns safetyScore (0-100), ALLOW/WARN/BLOCK verdict, buy/sell taxes, ownership flags, and liquidity USD.",
+      "Run a multi-oracle Base, EVM & Solana SPL token security audit across GoPlus, Honeypot.is, RugCheck, DexScreener, and live RPC. Returns safetyScore (0-100), ALLOW/WARN/BLOCK verdict, buy/sell taxes, mint/freeze flags, and liquidity USD.",
     annotations: READONLY_ANNOTATIONS,
     inputSchema: {
       type: "object",
@@ -25,11 +25,11 @@ export const MCP_TOOLS = [
       properties: {
         chain: {
           type: "string",
-          description: "EVM chain: base, ethereum, arbitrum, optimism, polygon, or bsc (default: base)",
+          description: "Chain: base, ethereum, arbitrum, optimism, polygon, bsc, or solana (auto-detected for SPL mints; default: base)",
         },
         address: {
           type: "string",
-          description: "ERC-20 token contract address (0x + 40 hex chars)",
+          description: "ERC-20 contract address (0x + 40 hex) or Solana SPL mint (Base58)",
         },
       },
     },
@@ -37,45 +37,45 @@ export const MCP_TOOLS = [
   {
     name: "audit_dex_liquidity",
     description:
-      "Inspect a token's DEX pairs on DexScreener + holder/LP lock telemetry to flag thin liquidity, wash-volume anomalies, and top-5 whale concentration.",
+      "Inspect a Base, EVM, or Solana token's DEX pairs on DexScreener + holder/LP lock telemetry to flag thin liquidity, wash-volume anomalies, and top-5 whale concentration.",
     annotations: READONLY_ANNOTATIONS,
     inputSchema: {
       type: "object",
       additionalProperties: false,
       required: ["address"],
       properties: {
-        chain: { type: "string", description: "EVM chain (default: base)" },
-        address: { type: "string", description: "ERC-20 token contract address" },
+        chain: { type: "string", description: "Chain: base, ethereum, arbitrum, optimism, polygon, bsc, or solana (default: base)" },
+        address: { type: "string", description: "ERC-20 address or Solana SPL mint" },
       },
     },
   },
   {
     name: "check_honeypot_simulation",
     description:
-      "Check simulated swap execution taxes (buyTaxPct, sellTaxPct, transferTaxPct) and honeypot sell-lock risk before executing a DEX swap.",
+      "Check simulated swap execution taxes (buyTaxPct, sellTaxPct, transferTaxPct), mint/freeze authority, and honeypot sell-lock risk before executing a DEX swap.",
     annotations: READONLY_ANNOTATIONS,
     inputSchema: {
       type: "object",
       additionalProperties: false,
       required: ["address"],
       properties: {
-        chain: { type: "string", description: "EVM chain (default: base)" },
-        address: { type: "string", description: "ERC-20 token contract address" },
+        chain: { type: "string", description: "Chain: base, ethereum, arbitrum, optimism, polygon, bsc, or solana (default: base)" },
+        address: { type: "string", description: "ERC-20 address or Solana SPL mint" },
       },
     },
   },
   {
     name: "pretrade_bot_guard",
     description:
-      "Return an autonomous trading-bot circuit-breaker verdict (allowSwap boolean, recommendedMaxSlippagePct, maxSuggestedPositionUsd, and circuitBreakerReasons).",
+      "Return an autonomous trading-bot circuit-breaker verdict (allowSwap boolean, recommendedMaxSlippagePct, maxSuggestedPositionUsd, and circuitBreakerReasons) for Base, EVM, or Solana tokens.",
     annotations: READONLY_ANNOTATIONS,
     inputSchema: {
       type: "object",
       additionalProperties: false,
       required: ["address"],
       properties: {
-        chain: { type: "string", description: "EVM chain (default: base)" },
-        address: { type: "string", description: "ERC-20 token contract address" },
+        chain: { type: "string", description: "Chain: base, ethereum, arbitrum, optimism, polygon, bsc, or solana (default: base)" },
+        address: { type: "string", description: "ERC-20 address or Solana SPL mint" },
       },
     },
   },
@@ -115,7 +115,7 @@ export async function handleMcpRequest(body, deps = {}) {
 
     try {
       const scan = await analyzeTokenRisk(
-        { chain: args.chain || "base", address: args.address },
+        { chain: args.chain, address: args.address },
         { fetchFn }
       );
       if (!scan.ok) {

@@ -127,14 +127,14 @@ export async function routeRequest(req, res, deps = {}) {
   }
 
   if (pathname === "/api/sample/token-risk" && method === "GET") {
-    const chain = query.chain || "base";
+    const chain = query.chain || "";
     const address = query.address || DEFAULT_SAMPLE_ADDRESS;
     const result = await analyzeTokenRisk({ chain, address }, { fetchFn });
     return sendJson(res, result.ok ? 200 : 400, { sample: true, ...result }, {}, isHead);
   }
 
   if (pathname === "/api/token-quick" && method === "GET") {
-    const chain = query.chain || "base";
+    const chain = query.chain || "";
     const address = query.address || DEFAULT_SAMPLE_ADDRESS;
     const result = await analyzeTokenRisk({ chain, address }, { fetchFn });
     if (!result.ok) {
@@ -169,7 +169,7 @@ export async function routeRequest(req, res, deps = {}) {
 
   if (pathname === "/badge.svg" && method === "GET") {
     const result = await analyzeTokenRisk(
-      { chain: query.chain || "base", address: query.address || DEFAULT_SAMPLE_ADDRESS },
+      { chain: query.chain || "", address: query.address || DEFAULT_SAMPLE_ADDRESS },
       { fetchFn }
     );
     return sendText(res, 200, renderBadgeSvg(result), "image/svg+xml; charset=utf-8", isHead);
@@ -177,7 +177,7 @@ export async function routeRequest(req, res, deps = {}) {
 
   if ((pathname === "/report" || pathname.startsWith("/report/")) && method === "GET") {
     const result = await analyzeTokenRisk(
-      { chain: query.chain || "base", address: query.address || DEFAULT_SAMPLE_ADDRESS },
+      { chain: query.chain || "", address: query.address || DEFAULT_SAMPLE_ADDRESS },
       { fetchFn }
     );
     if (!result.ok) {
@@ -200,8 +200,8 @@ export async function routeRequest(req, res, deps = {}) {
     const amountAtomic = isPoolAudit ? PRICING.poolAuditAtomic : PRICING.tokenRiskAtomic;
     const priceLabel = isPoolAudit ? "$0.015" : "$0.005";
     const description = isPoolAudit
-      ? `Deep DEX multi-pair liquidity, wash-volume & whale concentration audit (${priceLabel} Base USDC).`
-      : `Multi-oracle EVM/Base token honeypot, rug-pull, tax, bytecode & pre-trade verdict (${priceLabel} Base USDC).`;
+      ? `Deep DEX multi-pair liquidity, wash-volume & whale concentration audit across Base, EVM & Solana (${priceLabel} Base USDC).`
+      : `Multi-oracle Base, EVM & Solana token honeypot, rug-pull, tax, RugCheck & pre-trade verdict (${priceLabel} Base USDC).`;
     const resourceUrl = `${baseUrl}${pathname}`;
 
     let bodyObj = {};
@@ -214,7 +214,7 @@ export async function routeRequest(req, res, deps = {}) {
     }
 
     const params = {
-      chain: query.chain || bodyObj.chain || "base",
+      chain: query.chain || bodyObj.chain || "",
       address: query.address || query.token || bodyObj.address || bodyObj.token || "",
     };
 

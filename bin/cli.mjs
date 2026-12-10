@@ -12,7 +12,7 @@ import { handleMcpRequest } from "../src/mcp.js";
 import { analyzeTokenRisk } from "../src/riskEngine.js";
 
 function parseArgs(argv) {
-  const out = { stdio: false, chain: "base", scan: "", pool: "" };
+  const out = { stdio: false, chain: "", scan: "", pool: "" };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--stdio") out.stdio = true;

@@ -11,9 +11,39 @@ import { buildZipBuffer, getKitManifest, issueOrderToken, verifyOnChainStablecoi
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const USDC_BASE = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
 const SCAM_ADDR = "0x1111111111111111111111111111111111111111";
+const USDC_SOL = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+const SCAM_SOL = "ScamMint11111111111111111111111111111111111";
 
 function mockFetch(url, opts = {}) {
   const u = String(url);
+  if (u.includes("rugcheck.xyz")) {
+    const isScam = u.includes(SCAM_SOL);
+    return Promise.resolve(
+      new Response(
+        JSON.stringify(
+          isScam
+            ? {
+                tokenProgram: "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+                score: 9500,
+                score_normalised: 95,
+                lpLockedPct: 0,
+                risks: [
+                  { name: "Freeze Authority still enabled", level: "danger", description: "Freeze enabled", score: 5000 },
+                  { name: "Mint Authority still enabled", level: "danger", description: "Mint enabled", score: 5000 },
+                ],
+              }
+            : {
+                tokenProgram: "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+                score: 1,
+                score_normalised: 1,
+                lpLockedPct: 99.5,
+                risks: [],
+              }
+        ),
+        { status: 200 }
+      )
+    );
+  }
   if (u.includes("gopluslabs.io")) {
     const isScam = u.toLowerCase().includes(SCAM_ADDR);
     const addr = isScam ? SCAM_ADDR : USDC_BASE;
@@ -53,16 +83,38 @@ function mockFetch(url, opts = {}) {
   }
   if (u.includes("dexscreener.com")) {
     const isScam = u.toLowerCase().includes(SCAM_ADDR);
-    return Promise.resolve(
-      new Response(
-        JSON.stringify({
-          pairs: isScam
-            ? [{ chainId: "base", dexId: "uniswap", liquidity: { usd: 900 }, volume: { h24: 45000 } }]
-            : [{ chainId: "base", dexId: "aerodrome", liquidity: { usd: 85000000 }, volume: { h24: 120000000 }, priceUsd: "1.00" }],
-        }),
-        { status: 200 }
-      )
-    );
+    const isSolSafe = u.includes(USDC_SOL);
+    const isSolScam = u.includes(SCAM_SOL);
+    let pairs;
+    if (isSolSafe) {
+      pairs = [
+        {
+          chainId: "solana",
+          dexId: "raydium",
+          baseToken: { name: "USD Coin", symbol: "USDC" },
+          quoteToken: { symbol: "SOL" },
+          liquidity: { usd: 25000000 },
+          volume: { h24: 48000000 },
+          priceUsd: "1.00",
+        },
+      ];
+    } else if (isSolScam) {
+      pairs = [
+        {
+          chainId: "solana",
+          dexId: "pumpfun",
+          baseToken: { name: "SolRug", symbol: "SRUG" },
+          quoteToken: { symbol: "SOL" },
+          liquidity: { usd: 1200 },
+          volume: { h24: 90000 },
+        },
+      ];
+    } else if (isScam) {
+      pairs = [{ chainId: "base", dexId: "uniswap", liquidity: { usd: 900 }, volume: { h24: 45000 } }];
+    } else {
+      pairs = [{ chainId: "base", dexId: "aerodrome", liquidity: { usd: 85000000 }, volume: { h24: 120000000 }, priceUsd: "1.00" }];
+    }
+    return Promise.resolve(new Response(JSON.stringify({ pairs }), { status: 200 }));
   }
   if (u.includes("honeypot.is")) {
     const isScam = u.toLowerCase().includes(SCAM_ADDR);
@@ -77,8 +129,45 @@ function mockFetch(url, opts = {}) {
       )
     );
   }
-  // Mock EVM RPC
+  // Mock EVM & Solana RPC
   const body = opts.body ? JSON.parse(opts.body) : {};
+  if (body.method === "getAccountInfo") {
+    const mint = body.params?.[0];
+    const isSolScam = mint === SCAM_SOL;
+    return Promise.resolve(
+      new Response(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          result: {
+            value: {
+              owner: isSolScam ? "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb" : "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+              data: {
+                parsed: {
+                  type: "mint",
+                  info: isSolScam
+                    ? {
+                        decimals: 6,
+                        supply: "1000000000",
+                        mintAuthority: "ScamAuth1111111111111111111111111111111111",
+                        freezeAuthority: "ScamAuth1111111111111111111111111111111111",
+                        extensions: [{ extension: "permanentDelegate" }],
+                      }
+                    : {
+                        decimals: 6,
+                        supply: "8521141853798451",
+                        mintAuthority: "BJE5MMbqXjVwjAF7oxwPYXnTXDyspzZyt4vwenNw5ruG",
+                        freezeAuthority: "7dGbd2QZcCKcTndnHcTL8q7SMVXAkp688NTQYwrRCrar",
+                      },
+                },
+              },
+            },
+          },
+        }),
+        { status: 200 }
+      )
+    );
+  }
   if (body.method === "eth_getCode") {
     return Promise.resolve(new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: "0x60806040" }), { status: 200 }));
   }
@@ -121,6 +210,20 @@ assert.equal(scamRes.ok, true);
 assert.equal(scamRes.verdict, "BLOCK");
 assert.equal(scamRes.preTradeGuard.allowSwap, false);
 assert.ok(scamRes.safetyScore < 30);
+
+// 1b. Solana SPL auto-detection + safe vs rug detection
+const solSafe = await analyzeTokenRisk({ address: USDC_SOL }, { fetchFn: mockFetch });
+assert.equal(solSafe.ok, true);
+assert.equal(solSafe.chain, "solana");
+assert.equal(solSafe.verdict, "ALLOW");
+assert.ok(solSafe.safetyScore >= 85);
+
+const solScam = await analyzeTokenRisk({ chain: "solana", address: SCAM_SOL }, { fetchFn: mockFetch });
+assert.equal(solScam.ok, true);
+assert.equal(solScam.chain, "solana");
+assert.equal(solScam.verdict, "BLOCK");
+assert.equal(solScam.preTradeGuard.allowSwap, false);
+assert.ok(solScam.safetyScore < 30);
 
 // 2. Arbitrum USDT order verification + HMAC + ZIP structure
 const txRes = await verifyOnChainStablecoinOrder({

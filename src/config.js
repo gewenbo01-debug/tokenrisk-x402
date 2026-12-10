@@ -1,7 +1,7 @@
 export const PORT = Number(process.env.PORT || 3000);
 export const SERVICE_ID = "io.github.gewenbo01-debug/tokenrisk-x402";
 export const SERVICE_NAME = "TokenRisk x402";
-export const SERVICE_VERSION = "1.0.0";
+export const SERVICE_VERSION = "1.1.0";
 export const CANONICAL_URL = "https://tokenrisk.psyverse.fun";
 export const GITHUB_REPO_URL = "https://github.com/gewenbo01-debug/tokenrisk-x402";
 export const GLAMA_CONNECTOR_URL = "https://glama.ai/mcp/connectors/io.github.gewenbo01-debug/tokenrisk-x402";
@@ -73,6 +73,14 @@ export const TOKEN_CHAINS = {
     name: "BNB Smart Chain",
     rpc: process.env.BSC_RPC_URL || "https://bsc-rpc.publicnode.com",
     explorer: "https://bscscan.com/token/",
+  },
+  solana: {
+    id: "solana",
+    chainId: "solana",
+    dexId: "solana",
+    name: "Solana Mainnet",
+    rpc: process.env.SOLANA_RPC_URL || "https://api.mainnet-beta.solana.com",
+    explorer: "https://solscan.io/token/",
   },
 };
 

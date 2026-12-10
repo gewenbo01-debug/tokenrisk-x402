@@ -25,6 +25,10 @@ const CHAIN_ALIASES = {
   "56": "bsc",
   bnb: "bsc",
   bsc: "bsc",
+  sol: "solana",
+  solana: "solana",
+  "solana-mainnet": "solana",
+  "solana:5eykt4usfv8p8njdtrepy1vzqkqzkvdp": "solana",
 };
 
 export function normalizeChain(input = "base") {
@@ -36,8 +40,19 @@ export function isValidAddress(addr) {
   return typeof addr === "string" && /^0x[0-9a-fA-F]{40}$/.test(addr.trim());
 }
 
+export function isValidSolanaAddress(addr) {
+  return typeof addr === "string" && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(addr.trim());
+}
+
 export function normalizeTokenInput(input = {}) {
-  const chainInput = input.chain || input.network || "base";
+  const address = String(input.address || input.token || "").trim();
+  const rawChain = String(input.chain || input.network || "").trim();
+
+  if (!rawChain && isValidSolanaAddress(address)) {
+    return { ok: true, chain: TOKEN_CHAINS.solana, address };
+  }
+
+  const chainInput = rawChain || "base";
   const chain = normalizeChain(chainInput);
   if (!chain) {
     return {
@@ -45,7 +60,17 @@ export function normalizeTokenInput(input = {}) {
       error: `Unsupported chain '${chainInput}'. Supported: ${Object.keys(TOKEN_CHAINS).join(", ")}`,
     };
   }
-  const address = String(input.address || input.token || "").trim();
+
+  if (chain.id === "solana") {
+    if (!isValidSolanaAddress(address)) {
+      return {
+        ok: false,
+        error: "Invalid Solana SPL mint address. Expected Base58 public key (32-44 chars).",
+      };
+    }
+    return { ok: true, chain, address };
+  }
+
   if (!isValidAddress(address)) {
     return {
       ok: false,
@@ -244,6 +269,7 @@ async function fetchDexScreener(chain, address, fetchFn) {
       ? {
           dexId: top.dexId,
           pairAddress: top.pairAddress,
+          baseName: top.baseToken?.name || null,
           baseSymbol: top.baseToken?.symbol || null,
           quoteSymbol: top.quoteToken?.symbol || null,
           priceUsd: top.priceUsd ? Number(top.priceUsd) : null,
@@ -298,6 +324,318 @@ async function fetchHoneypotSim(chain, address, fetchFn) {
   };
 }
 
+async function fetchSolanaMintProbe(chain, address, fetchFn) {
+  const rpcs = [chain.rpc, "https://solana-rpc.publicnode.com"].filter(Boolean);
+  let result = null;
+  let lastErr = null;
+  for (const rpcUrl of [...new Set(rpcs)]) {
+    try {
+      result = await rpcCall(
+        rpcUrl,
+        "getAccountInfo",
+        [address, { encoding: "jsonParsed" }],
+        fetchFn
+      );
+      break;
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  if (result === null && lastErr) throw lastErr;
+  const val = result?.value || null;
+  if (!val) {
+    return { available: true, isContract: false };
+  }
+  const parsedInfo = val?.data?.parsed?.info || {};
+  const ownerProgram = val?.owner || null;
+  const isToken2022 = ownerProgram === "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";
+  const extensions = Array.isArray(parsedInfo.extensions) ? parsedInfo.extensions : [];
+  const transferFeeExt = extensions.find((e) => e?.extension === "transferFeeConfig")?.state || null;
+  const hasPermanentDelegate = extensions.some((e) => e?.extension === "permanentDelegate");
+  const hasTransferHook = extensions.some((e) => e?.extension === "transferHook");
+  const transferFeeBps =
+    transferFeeExt?.newerTransferFee?.transferFeeBasisPoints ??
+    transferFeeExt?.olderTransferFee?.transferFeeBasisPoints ??
+    null;
+
+  return {
+    available: true,
+    isContract: val?.data?.parsed?.type === "mint" || Boolean(ownerProgram),
+    ownerProgram,
+    isToken2022,
+    decimals: typeof parsedInfo.decimals === "number" ? parsedInfo.decimals : null,
+    supply: parsedInfo.supply || null,
+    mintAuthority: parsedInfo.mintAuthority || null,
+    freezeAuthority: parsedInfo.freezeAuthority || null,
+    hasPermanentDelegate,
+    hasTransferHook,
+    transferFeePct:
+      typeof transferFeeBps === "number" ? Number((transferFeeBps / 100).toFixed(2)) : null,
+  };
+}
+
+async function fetchRugCheckSummary(address, fetchFn) {
+  const url = `https://api.rugcheck.xyz/v1/tokens/${address}/report/summary`;
+  const res = await fetchWithTimeout(url, { headers: { Accept: "application/json" } }, 4500, fetchFn);
+  if (!res.ok) throw new Error(`RugCheck HTTP ${res.status}`);
+  const data = await res.json();
+  const risks = Array.isArray(data?.risks) ? data.risks : [];
+  return {
+    available: true,
+    tokenProgram: data?.tokenProgram || null,
+    tokenType: data?.tokenType || null,
+    score: typeof data?.score === "number" ? data.score : null,
+    scoreNormalised: typeof data?.score_normalised === "number" ? data.score_normalised : null,
+    lpLockedPct:
+      typeof data?.lpLockedPct === "number" ? Number(Math.min(100, data.lpLockedPct).toFixed(2)) : null,
+    risks: risks.map((r) => ({
+      name: r?.name || "risk",
+      level: String(r?.level || "warn").toLowerCase(),
+      description: r?.description || r?.value || "",
+      score: typeof r?.score === "number" ? r.score : 0,
+    })),
+  };
+}
+
+function finalizeRiskVerdict({
+  chain,
+  address,
+  name,
+  symbol,
+  decimals,
+  buyTaxPct,
+  sellTaxPct,
+  transferTaxPct,
+  ownership,
+  dex,
+  holders,
+  safetyScore,
+  redFlags,
+  trustSignals,
+  oracles,
+}) {
+  const clamped = Math.max(0, Math.min(100, Math.round(safetyScore)));
+  const riskScore = 100 - clamped;
+  const grade =
+    clamped >= 85 ? "A" : clamped >= 70 ? "B" : clamped >= 55 ? "C" : clamped >= 35 ? "D" : "F";
+  const hasCriticalFlag = redFlags.some(
+    (f) =>
+      f.startsWith("HONEYPOT_CONFIRMED") ||
+      f.startsWith("OWNER_BALANCE_OVERRIDE") ||
+      f.startsWith("NO_CONTRACT_BYTECODE") ||
+      f.startsWith("NO_SOLANA_MINT_ACCOUNT") ||
+      f.startsWith("PERMANENT_DELEGATE_RISK")
+  );
+  const verdict = hasCriticalFlag || clamped < 55 ? "BLOCK" : clamped < 80 ? "WARN" : "ALLOW";
+
+  const totalLiquidityUsd = dex.totalLiquidityUsd || 0;
+  const maxRecommendedSlippage =
+    verdict === "BLOCK"
+      ? 0
+      : Math.min(12, Math.max(0.5, Number(((sellTaxPct || 0) + (transferTaxPct || 0) + 1.0).toFixed(1))));
+  const maxSuggestedPositionUsd =
+    verdict === "BLOCK"
+      ? 0
+      : Math.round(Math.min(50000, Math.max(50, totalLiquidityUsd * 0.02)));
+
+  return {
+    ok: true,
+    auditedAt: new Date().toISOString(),
+    chain: chain.id,
+    chainId: chain.chainId,
+    chainName: chain.name,
+    explorerUrl: `${chain.explorer}${address}`,
+    address,
+    name,
+    symbol,
+    decimals: decimals ?? null,
+    safetyScore: clamped,
+    riskScore,
+    grade,
+    verdict,
+    taxes: {
+      buyTaxPct,
+      sellTaxPct,
+      transferTaxPct,
+    },
+    ownership,
+    liquidity: {
+      totalLiquidityUsd,
+      volume24hUsd: dex.volume24hUsd || 0,
+      washRatio: dex.washRatio ?? null,
+      pairCount: dex.pairCount || 0,
+      topPair: dex.topPair || null,
+      pairsPreview: dex.pairsPreview || [],
+    },
+    holders,
+    preTradeGuard: {
+      allowSwap: verdict !== "BLOCK",
+      verdict,
+      recommendedMaxSlippagePct: maxRecommendedSlippage,
+      maxSuggestedPositionUsd,
+      circuitBreakerReasons: verdict === "BLOCK" ? redFlags.slice(0, 4) : [],
+    },
+    redFlags,
+    trustSignals,
+    oracles,
+  };
+}
+
+async function analyzeSolanaTokenRisk(chain, address, fetchFn) {
+  const [rpcRes, rugRes, dexRes] = await Promise.allSettled([
+    fetchSolanaMintProbe(chain, address, fetchFn),
+    fetchRugCheckSummary(address, fetchFn),
+    fetchDexScreener(chain, address, fetchFn),
+  ]);
+
+  const solMint = rpcRes.status === "fulfilled" ? rpcRes.value : { available: false, error: rpcRes.reason?.message };
+  const rugCheck = rugRes.status === "fulfilled" ? rugRes.value : { available: false, error: rugRes.reason?.message };
+  const dex = dexRes.status === "fulfilled" ? dexRes.value : { available: false, error: dexRes.reason?.message };
+
+  const symbol = dex.topPair?.baseSymbol || (address === "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" ? "USDC" : "SPL");
+  const name = dex.topPair?.baseName || (symbol === "USDC" ? "USD Coin" : symbol);
+  const totalLiquidityUsd = dex.totalLiquidityUsd || 0;
+
+  let safetyScore = 100;
+  const redFlags = [];
+  const trustSignals = [];
+
+  if (solMint.available && !solMint.isContract) {
+    safetyScore -= 85;
+    redFlags.push("NO_SOLANA_MINT_ACCOUNT: Mint account does not exist or is uninitialized on Solana mainnet.");
+  }
+
+  const isEstablishedInstitutional =
+    totalLiquidityUsd >= 2_000_000 || (rugCheck.available && (rugCheck.scoreNormalised ?? 99) <= 10);
+
+  if (solMint.mintAuthority) {
+    if (isEstablishedInstitutional) {
+      trustSignals.push(`Regulated/high-liquidity mint authority present (${solMint.mintAuthority.slice(0, 8)}...).`);
+    } else {
+      safetyScore -= 25;
+      redFlags.push(`SOLANA_MINT_AUTHORITY_ACTIVE: Supply can be minted (${solMint.mintAuthority}).`);
+    }
+  } else if (solMint.available && solMint.isContract) {
+    trustSignals.push("Solana mint authority revoked (fixed supply).");
+  }
+
+  if (solMint.freezeAuthority) {
+    if (isEstablishedInstitutional) {
+      trustSignals.push(`Regulated/high-liquidity freeze authority present (${solMint.freezeAuthority.slice(0, 8)}...).`);
+    } else {
+      safetyScore -= 25;
+      redFlags.push(`SOLANA_FREEZE_AUTHORITY_ACTIVE: Accounts can be frozen (${solMint.freezeAuthority}).`);
+    }
+  } else if (solMint.available && solMint.isContract) {
+    trustSignals.push("Solana freeze authority revoked (holders cannot be frozen).");
+  }
+
+  if (solMint.hasPermanentDelegate) {
+    safetyScore -= 45;
+    redFlags.push("PERMANENT_DELEGATE_RISK: Token-2022 permanent delegate can burn or transfer holder balances.");
+  }
+  if (solMint.hasTransferHook) {
+    safetyScore -= 15;
+    redFlags.push("TRANSFER_HOOK_ACTIVE: Token-2022 custom transfer hook executes external program logic.");
+  }
+  const transferTaxPct = solMint.transferFeePct ?? 0;
+  if (transferTaxPct >= 10) {
+    safetyScore -= 30;
+    redFlags.push(`HIGH_TRANSFER_FEE: Token-2022 enforces ${transferTaxPct}% transfer fee.`);
+  } else if (transferTaxPct > 0) {
+    safetyScore -= 8;
+    redFlags.push(`TRANSFER_FEE_PRESENT: Token-2022 enforces ${transferTaxPct}% transfer fee.`);
+  }
+
+  if (rugCheck.available) {
+    const dangers = rugCheck.risks.filter((r) => r.level === "danger" || r.level === "critical");
+    const warns = rugCheck.risks.filter((r) => r.level !== "danger" && r.level !== "critical");
+    for (const r of dangers.slice(0, 4)) {
+      safetyScore -= 22;
+      redFlags.push(`RUGCHECK_DANGER: ${r.name}${r.description ? ` — ${r.description}` : ""}`);
+    }
+    for (const r of warns.slice(0, 3)) {
+      safetyScore -= 10;
+      redFlags.push(`RUGCHECK_WARN: ${r.name}${r.description ? ` — ${r.description}` : ""}`);
+    }
+    if (rugCheck.risks.length === 0) {
+      trustSignals.push(`RugCheck clean (normalized risk ${rugCheck.scoreNormalised ?? 0}/100, 0 alerts).`);
+    }
+    if (rugCheck.lpLockedPct !== null && rugCheck.lpLockedPct < 50 && totalLiquidityUsd < 500_000) {
+      safetyScore -= 15;
+      redFlags.push(`LOW_LP_LOCK: Only ${rugCheck.lpLockedPct}% LP locked on RugCheck.`);
+    } else if (rugCheck.lpLockedPct !== null && rugCheck.lpLockedPct >= 80) {
+      trustSignals.push(`High LP lock (${rugCheck.lpLockedPct}%).`);
+    }
+  }
+
+  if (dex.available) {
+    if (totalLiquidityUsd < 5000) {
+      safetyScore -= 28;
+      redFlags.push(`THIN_LIQUIDITY: Only $${totalLiquidityUsd.toLocaleString()} USD on-chain DEX liquidity.`);
+    } else if (totalLiquidityUsd < 25000) {
+      safetyScore -= 10;
+      redFlags.push(`MODERATE_LIQUIDITY: $${totalLiquidityUsd.toLocaleString()} USD Solana DEX liquidity.`);
+    } else {
+      trustSignals.push(`Deep Solana DEX liquidity ($${Math.round(totalLiquidityUsd).toLocaleString()} USD across ${dex.pairCount} pairs).`);
+    }
+    if (dex.washRatio !== null && dex.washRatio > 25 && totalLiquidityUsd < 100_000) {
+      safetyScore -= 12;
+      redFlags.push(`WASH_VOLUME_ANOMALY: 24h volume is ${dex.washRatio}x pool liquidity.`);
+    }
+  } else {
+    safetyScore -= 18;
+    redFlags.push("NO_DEX_LIQUIDITY: No active Solana DEX pool indexed on DexScreener.");
+  }
+
+  const sourcesOk = [solMint.available, rugCheck.available, dex.available].filter(Boolean).length;
+
+  return finalizeRiskVerdict({
+    chain,
+    address,
+    name,
+    symbol,
+    decimals: solMint.decimals,
+    buyTaxPct: 0,
+    sellTaxPct: transferTaxPct,
+    transferTaxPct,
+    ownership: {
+      ownerAddress: solMint.mintAuthority || null,
+      freezeAuthority: solMint.freezeAuthority || null,
+      tokenProgram: solMint.ownerProgram || rugCheck.tokenProgram || null,
+      isToken2022: Boolean(solMint.isToken2022),
+      isRenounced: solMint.available ? !solMint.mintAuthority && !solMint.freezeAuthority : false,
+      isProxy: false,
+      isOpenSource: true,
+      isMintable: Boolean(solMint.mintAuthority),
+      canTakeBackOwnership: false,
+      ownerChangeBalance: Boolean(solMint.hasPermanentDelegate),
+      isBlacklisted: Boolean(solMint.freezeAuthority),
+      isPaused: false,
+      codeBytes: 0,
+      codeHash: null,
+    },
+    dex,
+    holders: {
+      holderCount: null,
+      lpHolderCount: null,
+      top5HolderPct: null,
+      lpLockedPct: rugCheck.lpLockedPct ?? null,
+    },
+    safetyScore,
+    redFlags,
+    trustSignals,
+    oracles: {
+      sourcesSucceeded: sourcesOk,
+      onChainRpc: Boolean(solMint.available),
+      rugCheck: Boolean(rugCheck.available),
+      dexScreener: Boolean(dex.available),
+      goPlus: false,
+      honeypotSim: false,
+    },
+  });
+}
+
 export async function analyzeTokenRisk(input = {}, deps = {}) {
   const normalized = normalizeTokenInput(input);
   if (!normalized.ok) {
@@ -306,6 +644,10 @@ export async function analyzeTokenRisk(input = {}, deps = {}) {
 
   const { chain, address } = normalized;
   const fetchFn = deps.fetchFn || fetch;
+
+  if (chain.id === "solana") {
+    return analyzeSolanaTokenRisk(chain, address, fetchFn);
+  }
 
   const [rpcRes, goPlusRes, dexRes, hpRes] = await Promise.allSettled([
     fetchOnChainTokenProbe(chain, address, fetchFn),
@@ -441,48 +783,17 @@ export async function analyzeTokenRisk(input = {}, deps = {}) {
     redFlags.push("MINTABLE_SUPPLY: Supply can be inflated by privileged role.");
   }
 
-  safetyScore = Math.max(0, Math.min(100, Math.round(safetyScore)));
-  const riskScore = 100 - safetyScore;
-  const grade =
-    safetyScore >= 85 ? "A" : safetyScore >= 70 ? "B" : safetyScore >= 55 ? "C" : safetyScore >= 35 ? "D" : "F";
-  const verdict =
-    honeypot.isHoneypot || goPlus.isHoneypot || goPlus.ownerChangeBalance || safetyScore < 55
-      ? "BLOCK"
-      : safetyScore < 80
-        ? "WARN"
-        : "ALLOW";
-
-  const maxRecommendedSlippage =
-    verdict === "BLOCK"
-      ? 0
-      : Math.min(12, Math.max(0.5, Number(((sellTaxPct || 0) + 1.0).toFixed(1))));
-  const maxSuggestedPositionUsd =
-    verdict === "BLOCK"
-      ? 0
-      : Math.round(Math.min(50000, Math.max(50, totalLiquidityUsd * 0.02)));
-
   const sourcesOk = [onChain.available, goPlus.available, dex.available, honeypot.available].filter(Boolean).length;
 
-  return {
-    ok: true,
-    auditedAt: new Date().toISOString(),
-    chain: chain.id,
-    chainId: chain.chainId,
-    chainName: chain.name,
-    explorerUrl: `${chain.explorer}${address}`,
+  return finalizeRiskVerdict({
+    chain,
     address,
     name,
     symbol,
     decimals: onChain.decimals,
-    safetyScore,
-    riskScore,
-    grade,
-    verdict,
-    taxes: {
-      buyTaxPct,
-      sellTaxPct,
-      transferTaxPct,
-    },
+    buyTaxPct,
+    sellTaxPct,
+    transferTaxPct,
     ownership: {
       ownerAddress,
       isRenounced,
@@ -496,27 +807,14 @@ export async function analyzeTokenRisk(input = {}, deps = {}) {
       codeBytes: onChain.codeBytes || 0,
       codeHash: onChain.codeHash || null,
     },
-    liquidity: {
-      totalLiquidityUsd: dex.totalLiquidityUsd || 0,
-      volume24hUsd: dex.volume24hUsd || 0,
-      washRatio: dex.washRatio ?? null,
-      pairCount: dex.pairCount || 0,
-      topPair: dex.topPair || null,
-      pairsPreview: dex.pairsPreview || [],
-    },
+    dex,
     holders: {
       holderCount: holders || null,
       lpHolderCount: goPlus.lpHolderCount ?? null,
       top5HolderPct: goPlus.top5HolderPct ?? null,
       lpLockedPct: goPlus.lpLockedPct ?? null,
     },
-    preTradeGuard: {
-      allowSwap: verdict !== "BLOCK",
-      verdict,
-      recommendedMaxSlippagePct: maxRecommendedSlippage,
-      maxSuggestedPositionUsd,
-      circuitBreakerReasons: verdict === "BLOCK" ? redFlags.slice(0, 4) : [],
-    },
+    safetyScore,
     redFlags,
     trustSignals,
     oracles: {
@@ -525,6 +823,7 @@ export async function analyzeTokenRisk(input = {}, deps = {}) {
       goPlus: Boolean(goPlus.available),
       dexScreener: Boolean(dex.available),
       honeypotSim: Boolean(honeypot.available),
+      rugCheck: false,
     },
-  };
+  });
 }

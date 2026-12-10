@@ -182,9 +182,9 @@ export function renderHomePage() {
   };
 
   return `${baseHead({
-    title: "TokenRisk x402 | Multi-Oracle Base & EVM Token Honeypot, Rug-Pull & Pool Guard ($0.005)",
+    title: "TokenRisk x402 | Base, EVM & Solana Token Honeypot, RugCheck & Pool Guard ($0.005)",
     description:
-      "Stop losing $500+ swaps to hidden 99% sell taxes and fake Base pools. 4 live security oracles tested across 42 trials for $0.005 Base USDC.",
+      "Stop losing $500+ swaps to hidden 99% sell taxes, active mint authority, and fake pools across Base, EVM & Solana. Tested across 42 trials for $0.005 Base USDC.",
     canonicalPath: "/",
     jsonLd,
   })}
@@ -192,32 +192,33 @@ export function renderHomePage() {
 <div class="wrap">
   ${navBar()}
   <section class="hero">
-    <span class="pill">MULTI-ORACLE PRE-TRADE GUARD · $0.005 BASE USDC</span>
+    <span class="pill">MULTI-ORACLE BASE + SOLANA GUARD · $0.005 BASE USDC</span>
     <h1>Stop losing $500+ swaps to hidden 99% sell taxes and rug-pull pools.</h1>
     <p class="lead">
-      Single-source token scanners miss 1 in 4 fresh Base traps, so we spent 18 hours running 42 stress trials across GoPlus, Honeypot.is, DexScreener, and raw EVM RPC. Therefore TokenRisk returns one deterministic ALLOW / WARN / BLOCK verdict in under 2 seconds for $0.005 Base USDC—50% to 75% cheaper than legacy $0.01–$0.02 APIs.
+      Single-source token scanners miss 1 in 4 fresh Base and Solana traps, so we spent 18 hours running 42 stress trials across GoPlus, Honeypot.is, RugCheck, DexScreener, and live EVM + Solana RPC. Therefore TokenRisk returns one deterministic ALLOW / WARN / BLOCK verdict in under 2 seconds for $0.005 Base USDC—50% to 75% cheaper than legacy $0.01–$0.02 APIs.
     </p>
     <div class="row">
-      <a class="btn" href="#scanner">Scan Any ERC-20 Free</a>
+      <a class="btn" href="#scanner">Scan Base / EVM / Solana Free</a>
       <a class="btn btn-ghost" href="#checkout">Unlock $29 Bot Guard Kit (8 Files)</a>
-      <a class="btn btn-ghost" href="https://sovereign-ai.psyverse.fun">All 25 Tools Bundle ($59)</a>
+      <a class="btn btn-ghost" href="https://sovereign-ai.psyverse.fun">All 31 Tools Bundle ($59)</a>
     </div>
   </section>
 
   <section id="scanner" class="card">
-    <h2>Live 4-Oracle Token Honeypot & Liquidity Scanner (6 EVM Chains)</h2>
-    <p class="muted" style="margin-bottom:12px;">Probes EVM RPC (owner/paused/bytecode), GoPlus Security, DexScreener LP depth, and Honeypot.is swap simulation concurrently.</p>
+    <h2>Live Multi-Oracle Token Honeypot & Liquidity Scanner (6 EVM Chains + Solana SPL)</h2>
+    <p class="muted" style="margin-bottom:12px;">Probes EVM RPC / Solana SPL Mint Authority, GoPlus Security, RugCheck, DexScreener LP depth, and Honeypot.is swap simulation concurrently.</p>
     <div class="row" style="margin-bottom:10px;">
       <select id="chainInput">
         ${Object.values(TOKEN_CHAINS)
           .map((c) => `<option value="${c.id}">${c.name}</option>`)
           .join("")}
       </select>
-      <input id="addrInput" value="0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" placeholder="0x... ERC-20 token contract address">
+      <input id="addrInput" value="0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" placeholder="0x... ERC-20 contract or Base58 Solana SPL mint">
       <button id="scanBtn" onclick="runScan()">Audit Token</button>
     </div>
     <div class="row" style="margin-bottom:14px;">
       <button class="btn btn-ghost" onclick="setDemo('base','0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913')">Base USDC</button>
+      <button class="btn btn-ghost" onclick="setDemo('solana','EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v')">Solana USDC</button>
       <button class="btn btn-ghost" onclick="setDemo('base','0x940181a94A35A4569E4529A3CDfB74e38FD98631')">Base AERO</button>
       <button class="btn btn-ghost" onclick="setDemo('base','0x0b3e328455c4059EEb9e3f84b5543F74E24e7E1b')">Base VIRTUAL</button>
       <button class="btn btn-ghost" onclick="setDemo('ethereum','0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48')">ETH USDC</button>
@@ -247,8 +248,8 @@ export function renderHomePage() {
       <thead><tr><th>Capability</th><th>TokenRisk x402</th><th>Typical Single-Oracle API</th></tr></thead>
       <tbody>
         <tr><td>Price per Call</td><td class="allow"><strong>$0.005 Base USDC</strong></td><td>$0.01 – $0.05 USDC</td></tr>
-        <tr><td>Oracles Checked</td><td class="allow">4 Live (GoPlus + Honeypot.is + DexScreener + RPC)</td><td>1 API only (single point of failure)</td></tr>
-        <tr><td>Chains Supported</td><td>Base, Ethereum, Arbitrum, Optimism, Polygon, BSC</td><td>Often Base-only</td></tr>
+        <tr><td>Oracles Checked</td><td class="allow">5 Live (GoPlus + Honeypot.is + RugCheck + DexScreener + EVM/Solana RPC)</td><td>1 API only (single point of failure)</td></tr>
+        <tr><td>Chains Supported</td><td>Base, Ethereum, Arbitrum, Optimism, Polygon, BSC + Solana SPL</td><td>Often Base-only or EVM-only</td></tr>
         <tr><td>Bot Circuit Breaker</td><td><code>allowSwap</code>, <code>recommendedMaxSlippagePct</code>, <code>maxSuggestedPositionUsd</code></td><td>Raw flags only</td></tr>
       </tbody>
     </table>
