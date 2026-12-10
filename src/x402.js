@@ -178,6 +178,7 @@ export async function verifyAndSettleX402({
 
   const requirements = buildPaymentRequirements({ amountAtomic, resourceUrl, description });
   const payloadObj = parsed.payload;
+  const version = Number(payloadObj?.x402Version || (payloadObj?.network === "base" ? 1 : 0) || parsed.version || 2);
   const accepted =
     payloadObj && typeof payloadObj === "object"
       ? {
@@ -192,14 +193,31 @@ export async function verifyAndSettleX402({
       : requirements;
 
   const normalizedPayload =
-    payloadObj && typeof payloadObj === "object" && !payloadObj.accepted
-      ? { ...payloadObj, x402Version: payloadObj.x402Version || parsed.version, accepted }
-      : payloadObj;
+    version === 1
+      ? { ...payloadObj, x402Version: 1 }
+      : payloadObj && typeof payloadObj === "object" && (!payloadObj.accepted || !payloadObj.accepted.amount)
+        ? { ...payloadObj, x402Version: 2, accepted }
+        : payloadObj;
+  const paymentRequirements =
+    version === 1
+      ? {
+          scheme: "exact",
+          network: "base",
+          maxAmountRequired: String(amountAtomic),
+          resource: resourceUrl,
+          description,
+          mimeType: "application/json",
+          payTo: PAY_TO_ADDRESS,
+          maxTimeoutSeconds: 120,
+          asset: BASE_USDC_ADDRESS,
+          extra: { name: "USD Coin", version: "2" },
+        }
+      : requirements;
 
   const body = JSON.stringify({
-    x402Version: parsed.version,
+    x402Version: version,
     paymentPayload: normalizedPayload,
-    paymentRequirements: requirements,
+    paymentRequirements,
   });
 
   try {
