@@ -6,6 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { analyzeTokenRisk } from "../src/riskEngine.js";
 import { routeRequest } from "../src/router.js";
+import { fetchSolanaWalletBalances } from "../src/solanaWallet.js";
 import { buildZipBuffer, getKitManifest, issueOrderToken, verifyOnChainStablecoinOrder, verifyOrderToken } from "../src/txVerifier.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -168,6 +169,75 @@ function mockFetch(url, opts = {}) {
       )
     );
   }
+  if (body.method === "getBalance") {
+    return Promise.resolve(
+      new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { context: { slot: 310000123 }, value: 2500000000 } }), {
+        status: 200,
+      })
+    );
+  }
+  if (body.method === "getTokenAccountsByOwner") {
+    const prog = body.params?.[1]?.programId;
+    if (prog === "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb") {
+      return Promise.resolve(new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { context: { slot: 310000123 }, value: [] } }), { status: 200 }));
+    }
+    return Promise.resolve(
+      new Response(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          result: {
+            context: { slot: 310000123 },
+            value: [
+              {
+                pubkey: "AccUnknownBig111111111111111111111111111111",
+                account: {
+                  data: {
+                    parsed: {
+                      info: {
+                        mint: "UnknownMint1111111111111111111111111111111",
+                        state: "initialized",
+                        tokenAmount: { amount: "500000000", decimals: 6, uiAmount: 500, uiAmountString: "500" },
+                      },
+                    },
+                  },
+                },
+              },
+              {
+                pubkey: "AccUsdc111111111111111111111111111111111111",
+                account: {
+                  data: {
+                    parsed: {
+                      info: {
+                        mint: USDC_SOL,
+                        state: "initialized",
+                        tokenAmount: { amount: "12340000", decimals: 6, uiAmount: 12.34, uiAmountString: "12.34" },
+                      },
+                    },
+                  },
+                },
+              },
+              {
+                pubkey: "AccZero111111111111111111111111111111111111",
+                account: {
+                  data: {
+                    parsed: {
+                      info: {
+                        mint: "ZeroMint1111111111111111111111111111111111",
+                        state: "initialized",
+                        tokenAmount: { amount: "0", decimals: 6, uiAmount: 0, uiAmountString: "0" },
+                      },
+                    },
+                  },
+                },
+              },
+            ],
+          },
+        }),
+        { status: 200 }
+      )
+    );
+  }
   if (body.method === "eth_getCode") {
     return Promise.resolve(new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: "0x60806040" }), { status: 200 }));
   }
@@ -225,6 +295,21 @@ assert.equal(solScam.verdict, "BLOCK");
 assert.equal(solScam.preTradeGuard.allowSwap, false);
 assert.ok(solScam.safetyScore < 30);
 
+// 1c. Solana Mainnet Wallet & SPL Holdings lookup (known-first sort + null USD + disclaimer)
+const solWallet = await fetchSolanaWalletBalances(
+  { wallet: "vines1vzrYbzLMRdu58ou5XTby4qAqVRLmqo36NKPTg" },
+  { fetchFn: mockFetch }
+);
+assert.equal(solWallet.ok, true);
+assert.equal(solWallet.nativeSol.uiAmount, 2.5);
+assert.equal(solWallet.nativeSol.usdValue, null);
+assert.equal(solWallet.usdValueComputed, false);
+assert.ok(solWallet.disclaimer.toLowerCase().includes("not investment advice"));
+assert.equal(solWallet.tokens.length, 2); // zero balance filtered out
+assert.equal(solWallet.tokens[0].symbol, "USDC"); // known token sorted before larger unknown token
+assert.equal(solWallet.tokens[0].knownToken, true);
+assert.equal(solWallet.tokens[1].knownToken, false);
+
 // 2. Arbitrum USDT order verification + HMAC + ZIP structure
 const txRes = await verifyOnChainStablecoinOrder({
   txHash: "0x" + "a".repeat(64),
@@ -269,6 +354,24 @@ try {
   });
   assert.equal(badPaid.status, 400);
 
+  const sampleWallet = await (await fetch(`${base}/api/sample/solana-wallet`)).json();
+  assert.equal(sampleWallet.sample, true);
+  assert.equal(sampleWallet.nativeSol.uiAmount, 2.5);
+
+  const headWalletSample = await fetch(`${base}/api/sample/solana-wallet`, { method: "HEAD" });
+  assert.equal(headWalletSample.status, 200);
+
+  const unpaidSolWallet = await fetch(`${base}/api/solana-wallet`);
+  assert.equal(unpaidSolWallet.status, 402);
+  const unpaidSolWalletBody = await unpaidSolWallet.json();
+  assert.equal(unpaidSolWalletBody.accepts[0].amount, "3000");
+  assert.ok(unpaidSolWalletBody.extensions.bazaar.schema.properties.input.properties.queryParams.required.includes("wallet"));
+
+  const badSolWallet = await fetch(`${base}/api/solana-wallet?wallet=invalid-wallet`, {
+    headers: { "PAYMENT-SIGNATURE": Buffer.from(JSON.stringify({ x402Version: 2 })).toString("base64") },
+  });
+  assert.equal(badSolWallet.status, 400);
+
   const mcpList = await (
     await fetch(`${base}/mcp`, {
       method: "POST",
@@ -276,11 +379,13 @@ try {
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
     })
   ).json();
-  assert.equal(mcpList.result.tools.length, 4);
+  assert.equal(mcpList.result.tools.length, 5);
   assert.equal(mcpList.result.tools[0].annotations.readOnlyHint, true);
+  assert.equal(mcpList.result.tools[4].name, "get_solana_wallet_balances");
 
   const x402Doc = await (await fetch(`${base}/.well-known/x402.json`)).json();
   assert.ok(x402Doc.sampleUrl.includes("/api/sample/token-risk"));
+  assert.ok(x402Doc.resources.some((r) => r.endsWith("/api/solana-wallet")));
 
   const tok = issueOrderToken({ payer: "0x1", chain: "base", txHash: "0x2", amountUsd: 29 });
   const zipRes = await fetch(`${base}/api/download-kit?token=${encodeURIComponent(tok)}`);

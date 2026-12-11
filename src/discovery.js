@@ -31,8 +31,10 @@ export function buildX402Discovery(baseUrl = CANONICAL_URL) {
     resources: [
       `${baseUrl}/api/token-risk`,
       `${baseUrl}/api/pool-audit`,
+      `${baseUrl}/api/solana-wallet`,
       `${baseUrl}/api/token-quick`,
       `${baseUrl}/api/sample/token-risk`,
+      `${baseUrl}/api/sample/solana-wallet`,
     ],
     sampleUrl: `${baseUrl}/api/sample/token-risk?chain=base&address=0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`,
     accepts: paidChallenge.accepts,
@@ -92,6 +94,16 @@ export function buildAgentCard(baseUrl = CANONICAL_URL) {
           "chain=solana&address=EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
         ],
       },
+      {
+        id: "solana-wallet-balances-rpc",
+        name: "Live Solana Mainnet Wallet & SPL Balances",
+        description:
+          "Query public Solana mainnet RPC (no API key needed) for native SOL plus SPL & Token-2022 holdings, sorted known-first then by amount ($0.003 Base USDC).",
+        tags: ["solana", "spl-token", "wallet-balances", "rpc", "base-usdc"],
+        examples: [
+          "wallet=vines1vzrYbzLMRdu58ou5XTby4qAqVRLmqo36NKPTg",
+        ],
+      },
     ],
     payment: {
       protocol: "x402",
@@ -121,6 +133,20 @@ export function buildOpenApiSpec(baseUrl = CANONICAL_URL) {
         get: {
           summary: "Free deterministic sample token risk report (Base USDC)",
           responses: { 200: { description: "Sample JSON output matching /api/token-risk" } },
+        },
+      },
+      "/api/sample/solana-wallet": {
+        get: {
+          summary: "Free live sample Solana mainnet wallet & SPL holdings output",
+          parameters: [
+            {
+              name: "wallet",
+              in: "query",
+              required: false,
+              schema: { type: "string", example: "vines1vzrYbzLMRdu58ou5XTby4qAqVRLmqo36NKPTg" },
+            },
+          ],
+          responses: { 200: { description: "Sample JSON output matching /api/solana-wallet" } },
         },
       },
       "/api/token-quick": {
@@ -196,6 +222,53 @@ export function buildOpenApiSpec(baseUrl = CANONICAL_URL) {
           },
         },
       },
+      "/api/solana-wallet": {
+        get: {
+          summary: "Paid x402 live Solana mainnet wallet SOL & SPL holdings via public RPC ($0.003 Base USDC)",
+          parameters: [
+            {
+              name: "wallet",
+              in: "query",
+              required: true,
+              schema: { type: "string", example: "vines1vzrYbzLMRdu58ou5XTby4qAqVRLmqo36NKPTg" },
+            },
+            {
+              name: "includeZero",
+              in: "query",
+              required: false,
+              schema: { type: "string", example: "false" },
+            },
+          ],
+          responses: {
+            200: { description: "Settled Solana wallet balances JSON" },
+            400: { description: "Invalid Solana wallet address (never charged)" },
+            402: { description: "x402 Payment Required ($0.003 Base USDC)" },
+          },
+        },
+        post: {
+          summary: "Paid x402 live Solana mainnet wallet SOL & SPL holdings via POST ($0.003 Base USDC)",
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["wallet"],
+                  properties: {
+                    wallet: { type: "string", example: "vines1vzrYbzLMRdu58ou5XTby4qAqVRLmqo36NKPTg" },
+                    includeZero: { type: "boolean", example: false },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            200: { description: "Settled Solana wallet balances JSON" },
+            400: { description: "Invalid Solana wallet address (never charged)" },
+            402: { description: "x402 Payment Required ($0.003 Base USDC)" },
+          },
+        },
+      },
       "/api/kit-manifest": {
         get: { summary: "Inspect $29 DeFi Bot Pre-Trade Guard Kit manifest", responses: { 200: { description: "Manifest JSON" } } },
       },
@@ -203,7 +276,7 @@ export function buildOpenApiSpec(baseUrl = CANONICAL_URL) {
         post: { summary: "Verify 5-chain USDC/USDT tx hash to issue kit download token", responses: { 200: { description: "Verified order token" } } },
       },
       "/mcp": {
-        post: { summary: "Streamable HTTP MCP server (4 read-only annotated tools)", responses: { 200: { description: "JSON-RPC 2.0 MCP response" } } },
+        post: { summary: "Streamable HTTP MCP server (5 read-only annotated tools)", responses: { 200: { description: "JSON-RPC 2.0 MCP response" } } },
       },
     },
   };
@@ -211,14 +284,16 @@ export function buildOpenApiSpec(baseUrl = CANONICAL_URL) {
 
 export function buildLlmsTxt(baseUrl = CANONICAL_URL) {
   return `# ${SERVICE_NAME}
-> Multi-oracle Base, EVM & Solana SPL token honeypot, rug-pull, tax & DEX liquidity risk API ($0.005 Base USDC via x402, or $29 self-hosted kit).
+> Multi-oracle Base, EVM & Solana SPL token honeypot, rug-pull, tax, DEX liquidity & live Solana mainnet wallet RPC API ($0.003-$0.005 Base USDC via x402, or $29 self-hosted kit).
 
 ## Endpoints
 - Free Quick Scan (Base): GET ${baseUrl}/api/token-quick?chain=base&address=0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913
 - Free Quick Scan (Solana SPL): GET ${baseUrl}/api/token-quick?chain=solana&address=EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v
-- Free Sample Output: GET ${baseUrl}/api/sample/token-risk
+- Free Sample Output (Token Risk): GET ${baseUrl}/api/sample/token-risk
+- Free Sample Output (Solana Wallet): GET ${baseUrl}/api/sample/solana-wallet
 - Paid x402 Token Risk Audit ($0.005 Base USDC): GET/POST ${baseUrl}/api/token-risk?chain=base&address=0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913
 - Paid x402 Pool Liquidity Audit ($0.015 Base USDC): GET/POST ${baseUrl}/api/pool-audit?chain=base&address=0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913
+- Paid x402 Live Solana Wallet & SPL Holdings ($0.003 Base USDC, No API Key): GET/POST ${baseUrl}/api/solana-wallet?wallet=vines1vzrYbzLMRdu58ou5XTby4qAqVRLmqo36NKPTg
 - MCP Server (Streamable HTTP): POST ${baseUrl}/mcp
 - A2A Agent Card: ${baseUrl}/.well-known/agent-card.json
 - OpenAPI Spec: ${baseUrl}/openapi.json

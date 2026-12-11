@@ -5,20 +5,24 @@
  *   npx -y github:gewenbo01-debug/tokenrisk-x402 --stdio
  *   npx -y github:gewenbo01-debug/tokenrisk-x402 --scan 0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913 --chain base
  *   npx -y github:gewenbo01-debug/tokenrisk-x402 --pool 0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913 --chain base
+ *   npx -y github:gewenbo01-debug/tokenrisk-x402 --solana-wallet vines1vzrYbzLMRdu58ou5XTby4qAqVRLmqo36NKPTg
  */
 
 import readline from "node:readline";
 import { handleMcpRequest } from "../src/mcp.js";
 import { analyzeTokenRisk } from "../src/riskEngine.js";
+import { fetchSolanaWalletBalances } from "../src/solanaWallet.js";
 
 function parseArgs(argv) {
-  const out = { stdio: false, chain: "", scan: "", pool: "" };
+  const out = { stdio: false, chain: "", scan: "", pool: "", solanaWallet: "", includeZero: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--stdio") out.stdio = true;
     else if (a === "--chain" && argv[i + 1]) out.chain = argv[++i];
     else if (a === "--scan" && argv[i + 1]) out.scan = argv[++i];
     else if (a === "--pool" && argv[i + 1]) out.pool = argv[++i];
+    else if (a === "--solana-wallet" && argv[i + 1]) out.solanaWallet = argv[++i];
+    else if (a === "--include-zero") out.includeZero = true;
   }
   return out;
 }
@@ -40,6 +44,13 @@ if (args.stdio) {
       );
     }
   });
+} else if (args.solanaWallet) {
+  const result = await fetchSolanaWalletBalances({ wallet: args.solanaWallet, includeZero: args.includeZero });
+  if (!result.ok) {
+    console.error(JSON.stringify(result, null, 2));
+    process.exit(1);
+  }
+  console.log(JSON.stringify(result, null, 2));
 } else {
   const target = args.pool || args.scan || "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
   const result = await analyzeTokenRisk({ chain: args.chain, address: target });

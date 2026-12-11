@@ -1,12 +1,12 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.gewenbo01-debug/tokenrisk-x402",
-  "description": "Base, EVM & Solana token honeypot, rug-pull, tax & DEX liquidity guard via MCP & x402.",
+  "description": "Base, EVM & Solana token honeypot, rug-pull, DEX liquidity & live Solana wallet RPC via MCP & x402.",
   "repository": {
     "url": "https://github.com/gewenbo01-debug/tokenrisk-x402",
     "source": "github"
   },
-  "version": "1.1.0",
+  "version": "1.2.0",
   "remotes": [
     {
       "type": "streamable-http",

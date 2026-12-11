@@ -19,6 +19,7 @@ import {
 import { handleMcpRequest } from "./mcp.js";
 import { renderBadgeSvg, renderGuidePage, renderHomePage, renderReportPage } from "./pages.js";
 import { analyzeTokenRisk, normalizeTokenInput } from "./riskEngine.js";
+import { fetchSolanaWalletBalances, normalizeSolanaWalletInput } from "./solanaWallet.js";
 import { buildZipBuffer, getKitManifest, verifyOnChainStablecoinOrder, verifyOrderToken } from "./txVerifier.js";
 import { buildPaymentRequiredBody, encodeBase64Json, extractPaymentHeader, verifyAndSettleX402 } from "./x402.js";
 
@@ -27,6 +28,7 @@ const ICON_PATH = path.resolve(__dirname, "../public/icon.svg");
 const OG_IMAGE_PATH = path.resolve(__dirname, "../public/og.png");
 
 const DEFAULT_SAMPLE_ADDRESS = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
+const DEFAULT_SAMPLE_SOLANA_WALLET = "vines1vzrYbzLMRdu58ou5XTby4qAqVRLmqo36NKPTg";
 
 function corsHeaders(extra = {}) {
   return {
@@ -64,6 +66,83 @@ function getBaseUrl(req) {
     req.headers["x-forwarded-proto"] ||
     (String(host).startsWith("127.0.0.1") || String(host).startsWith("localhost") ? "http" : "https");
   return `${proto}://${host}`;
+}
+
+async function handlePaidX402Route({
+  req,
+  res,
+  isHead,
+  fetchFn,
+  baseUrl,
+  pathname,
+  amountAtomic,
+  description,
+  validateFn,
+  invalidReason,
+  executeFn,
+  formatOutputFn,
+}) {
+  const resourceUrl = `${baseUrl}${pathname}`;
+  const payment = extractPaymentHeader(req.headers);
+  if (!payment) {
+    const challenge = buildPaymentRequiredBody({
+      amountAtomic,
+      resourceUrl,
+      description,
+      routePath: pathname,
+    });
+    return sendJson(res, 402, challenge, { "PAYMENT-REQUIRED": encodeBase64Json(challenge) }, isHead);
+  }
+
+  const settle = await verifyAndSettleX402({
+    headers: req.headers,
+    amountAtomic,
+    resourceUrl,
+    description,
+    fetchFn,
+    preVerifyFn: async () => {
+      const check = validateFn();
+      if (!check.ok) {
+        return { ok: false, statusCode: 400, reason: invalidReason, detail: check.error };
+      }
+      return { ok: true };
+    },
+  });
+
+  if (!settle.ok) {
+    if (settle.statusCode === 400) {
+      return sendJson(res, 400, { error: settle.reason, detail: settle.detail });
+    }
+    const challenge = buildPaymentRequiredBody({
+      amountAtomic,
+      resourceUrl,
+      description,
+      routePath: pathname,
+    });
+    return sendJson(
+      res,
+      402,
+      { ...challenge, settlementError: settle.reason, detail: settle.detail },
+      { "PAYMENT-REQUIRED": encodeBase64Json(challenge) }
+    );
+  }
+
+  const result = await executeFn();
+  if (!result.ok) {
+    return sendJson(res, 400, { error: "execution_failed", detail: result.error });
+  }
+
+  const payResp = encodeBase64Json({
+    success: true,
+    transaction: settle.txHash,
+    network: "eip155:8453",
+    payer: settle.payer,
+  });
+
+  return sendJson(res, 200, formatOutputFn(result, settle), {
+    "PAYMENT-RESPONSE": payResp,
+    "X-PAYMENT-RESPONSE": payResp,
+  });
 }
 
 export async function routeRequest(req, res, deps = {}) {
@@ -133,6 +212,12 @@ export async function routeRequest(req, res, deps = {}) {
     return sendJson(res, result.ok ? 200 : 400, { sample: true, ...result }, {}, isHead);
   }
 
+  if (pathname === "/api/sample/solana-wallet" && method === "GET") {
+    const wallet = query.wallet || DEFAULT_SAMPLE_SOLANA_WALLET;
+    const result = await fetchSolanaWalletBalances({ wallet, includeZero: query.includeZero }, { fetchFn });
+    return sendJson(res, result.ok ? 200 : 400, { sample: true, ...result }, {}, isHead);
+  }
+
   if (pathname === "/api/token-quick" && method === "GET") {
     const chain = query.chain || "";
     const address = query.address || DEFAULT_SAMPLE_ADDRESS;
@@ -195,6 +280,36 @@ export async function routeRequest(req, res, deps = {}) {
     return sendText(res, 200, renderGuidePage(guide), "text/html; charset=utf-8", isHead);
   }
 
+  if (pathname === "/api/solana-wallet" && (method === "GET" || method === "POST")) {
+    let bodyObj = {};
+    if (method === "POST") {
+      try {
+        bodyObj = await readJsonBody(req);
+      } catch {
+        // Defer invalid body check until after 402 challenge if unpaid
+      }
+    }
+    const params = {
+      wallet: query.wallet || query.address || query.owner || bodyObj.wallet || bodyObj.address || bodyObj.owner || "",
+      includeZero: query.includeZero ?? query.include_zero ?? bodyObj.includeZero ?? bodyObj.include_zero,
+    };
+    return handlePaidX402Route({
+      req,
+      res,
+      isHead,
+      fetchFn,
+      baseUrl,
+      pathname,
+      amountAtomic: PRICING.solanaWalletAtomic,
+      description:
+        "Live public Solana mainnet RPC wallet SOL & SPL / Token-2022 balances sorted known-first ($0.003 Base USDC).",
+      validateFn: () => normalizeSolanaWalletInput(params),
+      invalidReason: "invalid_solana_wallet",
+      executeFn: () => fetchSolanaWalletBalances(params, { fetchFn }),
+      formatOutputFn: (result, settle) => ({ paid: true, txHash: settle.txHash, ...result }),
+    });
+  }
+
   if ((pathname === "/api/token-risk" || pathname === "/api/pool-audit") && (method === "GET" || method === "POST")) {
     const isPoolAudit = pathname === "/api/pool-audit";
     const amountAtomic = isPoolAudit ? PRICING.poolAuditAtomic : PRICING.tokenRiskAtomic;
@@ -202,7 +317,6 @@ export async function routeRequest(req, res, deps = {}) {
     const description = isPoolAudit
       ? `Deep DEX multi-pair liquidity, wash-volume & whale concentration audit across Base, EVM & Solana (${priceLabel} Base USDC).`
       : `Multi-oracle Base, EVM & Solana token honeypot, rug-pull, tax, RugCheck & pre-trade verdict (${priceLabel} Base USDC).`;
-    const resourceUrl = `${baseUrl}${pathname}`;
 
     let bodyObj = {};
     if (method === "POST") {
@@ -218,88 +332,35 @@ export async function routeRequest(req, res, deps = {}) {
       address: query.address || query.token || bodyObj.address || bodyObj.token || "",
     };
 
-    const payment = extractPaymentHeader(req.headers);
-    if (!payment) {
-      const challenge = buildPaymentRequiredBody({
-        amountAtomic,
-        resourceUrl,
-        description,
-        routePath: pathname,
-      });
-      return sendJson(
-        res,
-        402,
-        challenge,
-        { "PAYMENT-REQUIRED": encodeBase64Json(challenge) },
-        isHead
-      );
-    }
-
-    const settle = await verifyAndSettleX402({
-      headers: req.headers,
-      amountAtomic,
-      resourceUrl,
-      description,
+    return handlePaidX402Route({
+      req,
+      res,
+      isHead,
       fetchFn,
-      preVerifyFn: async () => {
-        const check = normalizeTokenInput(params);
-        if (!check.ok) {
-          return { ok: false, statusCode: 400, reason: "invalid_token_input", detail: check.error };
-        }
-        return { ok: true };
-      },
-    });
-
-    if (!settle.ok) {
-      if (settle.statusCode === 400) {
-        return sendJson(res, 400, { error: settle.reason, detail: settle.detail });
-      }
-      const challenge = buildPaymentRequiredBody({
-        amountAtomic,
-        resourceUrl,
-        description,
-        routePath: pathname,
-      });
-      return sendJson(
-        res,
-        402,
-        { ...challenge, settlementError: settle.reason, detail: settle.detail },
-        { "PAYMENT-REQUIRED": encodeBase64Json(challenge) }
-      );
-    }
-
-    const analysis = await analyzeTokenRisk(params, { fetchFn });
-    if (!analysis.ok) {
-      return sendJson(res, 400, { error: "analysis_failed", detail: analysis.error });
-    }
-
-    const payResp = encodeBase64Json({
-      success: true,
-      transaction: settle.txHash,
-      network: "eip155:8453",
-      payer: settle.payer,
-    });
-
-    const payload = isPoolAudit
-      ? {
-          paid: true,
-          txHash: settle.txHash,
-          chain: analysis.chain,
-          chainName: analysis.chainName,
-          address: analysis.address,
-          symbol: analysis.symbol,
-          safetyScore: analysis.safetyScore,
-          verdict: analysis.verdict,
-          liquidity: analysis.liquidity,
-          holders: analysis.holders,
-          preTradeGuard: analysis.preTradeGuard,
-          redFlags: analysis.redFlags,
-        }
-      : { paid: true, txHash: settle.txHash, ...analysis };
-
-    return sendJson(res, 200, payload, {
-      "PAYMENT-RESPONSE": payResp,
-      "X-PAYMENT-RESPONSE": payResp,
+      baseUrl,
+      pathname,
+      amountAtomic,
+      description,
+      validateFn: () => normalizeTokenInput(params),
+      invalidReason: "invalid_token_input",
+      executeFn: () => analyzeTokenRisk(params, { fetchFn }),
+      formatOutputFn: (analysis, settle) =>
+        isPoolAudit
+          ? {
+              paid: true,
+              txHash: settle.txHash,
+              chain: analysis.chain,
+              chainName: analysis.chainName,
+              address: analysis.address,
+              symbol: analysis.symbol,
+              safetyScore: analysis.safetyScore,
+              verdict: analysis.verdict,
+              liquidity: analysis.liquidity,
+              holders: analysis.holders,
+              preTradeGuard: analysis.preTradeGuard,
+              redFlags: analysis.redFlags,
+            }
+          : { paid: true, txHash: settle.txHash, ...analysis },
     });
   }
 

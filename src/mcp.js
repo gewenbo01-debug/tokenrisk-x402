@@ -1,9 +1,10 @@
 /**
- * Streamable HTTP + stdio MCP Server for TokenRisk x402 (4 read-only annotated tools).
+ * Streamable HTTP + stdio MCP Server for TokenRisk x402 (5 read-only annotated tools).
  */
 
 import { SERVICE_ID, SERVICE_NAME, SERVICE_VERSION } from "./config.js";
 import { analyzeTokenRisk } from "./riskEngine.js";
+import { fetchSolanaWalletBalances } from "./solanaWallet.js";
 
 const READONLY_ANNOTATIONS = {
   readOnlyHint: true,
@@ -79,6 +80,27 @@ export const MCP_TOOLS = [
       },
     },
   },
+  {
+    name: "get_solana_wallet_balances",
+    description:
+      "Query live public Solana mainnet RPC (no API key needed) for a wallet's native SOL balance plus all SPL & Token-2022 holdings, sorted known tokens first then by balance.",
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["wallet"],
+      properties: {
+        wallet: {
+          type: "string",
+          description: "Solana Base58 wallet public key (32-44 chars)",
+        },
+        includeZero: {
+          type: "boolean",
+          description: "Include zero-balance SPL token accounts (default: false)",
+        },
+      },
+    },
+  },
 ];
 
 export async function handleMcpRequest(body, deps = {}) {
@@ -114,6 +136,31 @@ export async function handleMcpRequest(body, deps = {}) {
     const args = params?.arguments || {};
 
     try {
+      if (toolName === "get_solana_wallet_balances") {
+        const walletRes = await fetchSolanaWalletBalances(
+          { wallet: args.wallet || args.address, includeZero: args.includeZero },
+          { fetchFn }
+        );
+        if (!walletRes.ok) {
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: {
+              isError: true,
+              content: [{ type: "text", text: `Validation error: ${walletRes.error}` }],
+            },
+          };
+        }
+        return {
+          jsonrpc: "2.0",
+          id,
+          result: {
+            content: [{ type: "text", text: JSON.stringify(walletRes, null, 2) }],
+            structuredContent: walletRes,
+          },
+        };
+      }
+
       const scan = await analyzeTokenRisk(
         { chain: args.chain, address: args.address },
         { fetchFn }

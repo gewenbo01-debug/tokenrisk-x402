@@ -221,7 +221,7 @@ export function renderHomePage() {
       <button class="btn btn-ghost" onclick="setDemo('solana','EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v')">Solana USDC</button>
       <button class="btn btn-ghost" onclick="setDemo('base','0x940181a94A35A4569E4529A3CDfB74e38FD98631')">Base AERO</button>
       <button class="btn btn-ghost" onclick="setDemo('base','0x0b3e328455c4059EEb9e3f84b5543F74E24e7E1b')">Base VIRTUAL</button>
-      <button class="btn btn-ghost" onclick="setDemo('ethereum','0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48')">ETH USDC</button>
+      <button class="btn btn-ghost" onclick="runSolanaWalletSample()">Solana Wallet RPC Sample</button>
       <a class="btn btn-ghost" id="reportLink" href="/report?chain=base&address=0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913">Shareable Report</a>
     </div>
     <pre id="scanOut">Click "Audit Token" to inspect live taxes, ownership, DEX liquidity & pre-trade verdict.</pre>
@@ -233,12 +233,12 @@ export function renderHomePage() {
       <p class="muted"><code>GET/POST /api/token-risk</code> returns honeypot check, buy/sell tax, owner & bytecode risk, and bot slippage cap via Base USDC.</p>
     </div>
     <div class="card">
-      <h3>$0.015 Pool Liquidity Audit</h3>
-      <p class="muted"><code>GET/POST /api/pool-audit</code> audits top 5 DEX pairs, wash-volume ratio, LP lock %, and top-5 whale holder concentration.</p>
+      <h3>$0.003 Solana Wallet RPC</h3>
+      <p class="muted"><code>GET/POST /api/solana-wallet</code> queries live Solana mainnet RPC (no API key) for native SOL + SPL & Token-2022 holdings, sorted known-first.</p>
     </div>
     <div class="card">
-      <h3>4 Read-Only MCP + CLI</h3>
-      <p class="muted">Connect <code>${CANONICAL_URL}/mcp</code> or run <code>npx -y github:gewenbo01-debug/tokenrisk-x402 --scan 0x...</code> locally.</p>
+      <h3>5 Read-Only MCP + $0.015 Pool Audit</h3>
+      <p class="muted">Connect <code>${CANONICAL_URL}/mcp</code> (5 tools) or call <code>/api/pool-audit</code> & <code>npx -y github:gewenbo01-debug/tokenrisk-x402 --solana-wallet ...</code>.</p>
     </div>
   </section>
 
@@ -300,6 +300,17 @@ function setDemo(chain, addr) {
   document.getElementById("addrInput").value = addr;
   document.getElementById("reportLink").href = "/report?chain=" + encodeURIComponent(chain) + "&address=" + encodeURIComponent(addr);
   runScan();
+}
+async function runSolanaWalletSample() {
+  const out = document.getElementById("scanOut");
+  out.textContent = "Querying live Solana mainnet RPC (getBalance + getTokenAccountsByOwner)...";
+  try {
+    const r = await fetch("/api/sample/solana-wallet");
+    const d = await r.json();
+    out.textContent = JSON.stringify(d, null, 2);
+  } catch (e) {
+    out.textContent = "Solana wallet lookup failed: " + e.message;
+  }
 }
 async function runScan() {
   const chain = document.getElementById("chainInput").value;

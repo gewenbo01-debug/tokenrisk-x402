@@ -21,6 +21,67 @@ export function buildPaymentRequirements({ amountAtomic, resourceUrl, descriptio
   };
 }
 
+const ROUTE_BAZAAR_META = {
+  "/api/solana-wallet": {
+    category: "data",
+    tags: ["solana", "spl-token", "token-2022", "wallet-balances", "rpc", "base-usdc", "mcp", "x402"],
+    queryParamsExample: {
+      wallet: "vines1vzrYbzLMRdu58ou5XTby4qAqVRLmqo36NKPTg",
+    },
+    outputExample: {
+      chain: "solana",
+      network: "mainnet-beta",
+      wallet: "vines1vzrYbzLMRdu58ou5XTby4qAqVRLmqo36NKPTg",
+      nativeSol: { lamports: 39869364, uiAmount: 0.039869364, decimals: 9, usdValue: null },
+      tokenAccountCount: 8,
+      usdValueComputed: false,
+      disclaimer: "Informational only, not investment advice.",
+    },
+    schemaProperties: {
+      wallet: {
+        type: "string",
+        description: "Solana Base58 wallet public key (32-44 chars)",
+      },
+      includeZero: {
+        type: "string",
+        description: "Optional 'true' to include zero-balance SPL token accounts",
+      },
+    },
+    requiredParams: ["wallet"],
+  },
+  default: {
+    category: "verification",
+    tags: ["token-risk", "honeypot", "rug-pull", "base-usdc", "defi-security", "dexscreener", "mcp", "x402"],
+    queryParamsExample: {
+      chain: "base",
+      address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+    },
+    outputExample: {
+      chain: "base",
+      address: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+      symbol: "USDC",
+      safetyScore: 98,
+      riskScore: 2,
+      grade: "A",
+      verdict: "ALLOW",
+      taxes: { buyTaxPct: 0, sellTaxPct: 0, transferTaxPct: 0 },
+      liquidity: { totalLiquidityUsd: 250000000, volume24hUsd: 420000000 },
+      preTradeGuard: { allowSwap: true, recommendedMaxSlippagePct: 0.5 },
+    },
+    schemaProperties: {
+      chain: {
+        type: "string",
+        description: "Target chain: base, ethereum, arbitrum, optimism, polygon, bsc, or solana",
+      },
+      address: {
+        type: "string",
+        description: "ERC-20 contract address (0x + 40 hex) or Solana SPL mint (Base58)",
+      },
+    },
+    requiredParams: ["address"],
+  },
+};
+
 export function buildPaymentRequiredBody({
   amountAtomic,
   resourceUrl,
@@ -29,6 +90,7 @@ export function buildPaymentRequiredBody({
 }) {
   const requirements = buildPaymentRequirements({ amountAtomic, resourceUrl, description });
   const priceUsd = (Number(amountAtomic) / 1e6).toFixed(4).replace(/0+$/, "").replace(/\.$/, "");
+  const meta = ROUTE_BAZAAR_META[routePath] || ROUTE_BAZAAR_META.default;
 
   return {
     x402Version: 2,
@@ -44,43 +106,20 @@ export function buildPaymentRequiredBody({
       bazaar: {
         name: "TokenRisk x402",
         discoverable: true,
-        category: "verification",
-        tags: [
-          "token-risk",
-          "honeypot",
-          "rug-pull",
-          "base-usdc",
-          "defi-security",
-          "dexscreener",
-          "mcp",
-          "x402",
-        ],
+        category: meta.category,
+        tags: meta.tags,
         info: {
           input: {
             type: "http",
             method: "GET",
-            queryParams: {
-              chain: "base",
-              address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-            },
+            queryParams: meta.queryParamsExample,
             headers: {
               "PAYMENT-SIGNATURE": "x402 EIP-3009 USDC payment signature (Base mainnet)",
             },
           },
           output: {
             type: "json",
-            example: {
-              chain: "base",
-              address: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
-              symbol: "USDC",
-              safetyScore: 98,
-              riskScore: 2,
-              grade: "A",
-              verdict: "ALLOW",
-              taxes: { buyTaxPct: 0, sellTaxPct: 0, transferTaxPct: 0 },
-              liquidity: { totalLiquidityUsd: 250000000, volume24hUsd: 420000000 },
-              preTradeGuard: { allowSwap: true, recommendedMaxSlippagePct: 0.5 },
-            },
+            example: meta.outputExample,
           },
         },
         schema: {
@@ -93,17 +132,8 @@ export function buildPaymentRequiredBody({
                 method: { type: "string", const: "GET" },
                 queryParams: {
                   type: "object",
-                  properties: {
-                    chain: {
-                      type: "string",
-                      description: "Target EVM chain: base, ethereum, arbitrum, optimism, polygon, bsc",
-                    },
-                    address: {
-                      type: "string",
-                      description: "ERC-20 token contract address (0x + 40 hex chars)",
-                    },
-                  },
-                  required: ["address"],
+                  properties: meta.schemaProperties,
+                  required: meta.requiredParams,
                 },
               },
               required: ["method", "queryParams"],
