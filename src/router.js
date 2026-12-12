@@ -160,7 +160,7 @@ export async function routeRequest(req, res, deps = {}) {
   const pathname = urlObj.pathname;
   const query = Object.fromEntries(urlObj.searchParams.entries());
 
-  if (pathname === "/icon.svg" && method === "GET") {
+  if ((pathname === "/icon.svg" || pathname === "/favicon.ico") && method === "GET") {
     return sendText(res, 200, fs.readFileSync(ICON_PATH, "utf8"), "image/svg+xml; charset=utf-8", isHead);
   }
 

@@ -123,21 +123,29 @@ export function buildOpenApiSpec(baseUrl = CANONICAL_URL) {
       version: SERVICE_VERSION,
       description:
         "Zero-API-key multi-oracle Base, EVM & Solana SPL token honeypot, rug-pull, tax, RugCheck & DEX liquidity risk API.",
+      "x-guidance":
+        "Use FREE GET /api/token-quick or /api/sample/token-risk first. Use PAID GET/POST /api/token-risk ($0.005), /api/pool-audit ($0.015), or /api/solana-wallet ($0.003) via Base USDC x402.",
+      contact: {
+        name: "GeWenbo (gewenbo.eth)",
+        url: "https://psyverse.fun/payment",
+      },
     },
     servers: [{ url: baseUrl }],
     paths: {
       "/api/health": {
-        get: { summary: "Health check", responses: { 200: { description: "Service healthy" } } },
+        get: { summary: "Health check", security: [], responses: { 200: { description: "Service healthy" } } },
       },
       "/api/sample/token-risk": {
         get: {
           summary: "Free deterministic sample token risk report (Base USDC)",
+          security: [],
           responses: { 200: { description: "Sample JSON output matching /api/token-risk" } },
         },
       },
       "/api/sample/solana-wallet": {
         get: {
           summary: "Free live sample Solana mainnet wallet & SPL holdings output",
+          security: [],
           parameters: [
             {
               name: "wallet",
@@ -152,6 +160,7 @@ export function buildOpenApiSpec(baseUrl = CANONICAL_URL) {
       "/api/token-quick": {
         get: {
           summary: "Free live token summary scan",
+          security: [],
           parameters: [
             { name: "chain", in: "query", required: false, schema: { type: "string", example: "base" } },
             {
@@ -167,6 +176,10 @@ export function buildOpenApiSpec(baseUrl = CANONICAL_URL) {
       "/api/token-risk": {
         get: {
           summary: "Paid x402 full multi-oracle token risk audit ($0.005 Base USDC)",
+          "x-payment-info": {
+            protocols: [{ x402: { network: "eip155:8453", asset: "USDC" } }],
+            price: { mode: "fixed", amount: "0.005", currency: "USD" },
+          },
           parameters: [
             { name: "chain", in: "query", required: false, schema: { type: "string", example: "base" } },
             {
@@ -183,6 +196,10 @@ export function buildOpenApiSpec(baseUrl = CANONICAL_URL) {
         },
         post: {
           summary: "Paid x402 full multi-oracle token risk audit via POST ($0.005 Base USDC)",
+          "x-payment-info": {
+            protocols: [{ x402: { network: "eip155:8453", asset: "USDC" } }],
+            price: { mode: "fixed", amount: "0.005", currency: "USD" },
+          },
           requestBody: {
             required: true,
             content: {
@@ -207,6 +224,10 @@ export function buildOpenApiSpec(baseUrl = CANONICAL_URL) {
       "/api/pool-audit": {
         get: {
           summary: "Paid x402 deep DEX liquidity, wash-ratio & holder concentration audit ($0.015 Base USDC)",
+          "x-payment-info": {
+            protocols: [{ x402: { network: "eip155:8453", asset: "USDC" } }],
+            price: { mode: "fixed", amount: "0.015", currency: "USD" },
+          },
           parameters: [
             { name: "chain", in: "query", required: false, schema: { type: "string", example: "base" } },
             {
@@ -225,6 +246,10 @@ export function buildOpenApiSpec(baseUrl = CANONICAL_URL) {
       "/api/solana-wallet": {
         get: {
           summary: "Paid x402 live Solana mainnet wallet SOL & SPL holdings via public RPC ($0.003 Base USDC)",
+          "x-payment-info": {
+            protocols: [{ x402: { network: "eip155:8453", asset: "USDC" } }],
+            price: { mode: "fixed", amount: "0.003", currency: "USD" },
+          },
           parameters: [
             {
               name: "wallet",
@@ -247,6 +272,10 @@ export function buildOpenApiSpec(baseUrl = CANONICAL_URL) {
         },
         post: {
           summary: "Paid x402 live Solana mainnet wallet SOL & SPL holdings via POST ($0.003 Base USDC)",
+          "x-payment-info": {
+            protocols: [{ x402: { network: "eip155:8453", asset: "USDC" } }],
+            price: { mode: "fixed", amount: "0.003", currency: "USD" },
+          },
           requestBody: {
             required: true,
             content: {
@@ -270,13 +299,13 @@ export function buildOpenApiSpec(baseUrl = CANONICAL_URL) {
         },
       },
       "/api/kit-manifest": {
-        get: { summary: "Inspect $29 DeFi Bot Pre-Trade Guard Kit manifest", responses: { 200: { description: "Manifest JSON" } } },
+        get: { summary: "Inspect $29 DeFi Bot Pre-Trade Guard Kit manifest", security: [], responses: { 200: { description: "Manifest JSON" } } },
       },
       "/api/verify-tx": {
-        post: { summary: "Verify 5-chain USDC/USDT tx hash to issue kit download token", responses: { 200: { description: "Verified order token" } } },
+        post: { summary: "Verify 5-chain USDC/USDT tx hash to issue kit download token", security: [], responses: { 200: { description: "Verified order token" } } },
       },
       "/mcp": {
-        post: { summary: "Streamable HTTP MCP server (5 read-only annotated tools)", responses: { 200: { description: "JSON-RPC 2.0 MCP response" } } },
+        post: { summary: "Streamable HTTP MCP server (5 read-only annotated tools)", security: [], responses: { 200: { description: "JSON-RPC 2.0 MCP response" } } },
       },
     },
   };
