@@ -386,6 +386,7 @@ try {
   const x402Doc = await (await fetch(`${base}/.well-known/x402.json`)).json();
   assert.ok(x402Doc.sampleUrl.includes("/api/sample/token-risk"));
   assert.ok(x402Doc.resources.some((r) => r.endsWith("/api/solana-wallet")));
+  assert.equal(x402Doc.resources.some((r) => r.includes("/sample/") || r.includes("quick")), false);
 
   const tok = issueOrderToken({ payer: "0x1", chain: "base", txHash: "0x2", amountUsd: 29 });
   const zipRes = await fetch(`${base}/api/download-kit?token=${encodeURIComponent(tok)}`);
