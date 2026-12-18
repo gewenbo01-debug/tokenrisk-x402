@@ -1,5 +1,7 @@
 # TokenRisk x402 · Multi-Oracle Token Honeypot, Rug-Pull & Pool Guard
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-gewenbo01-debug-tokenrisk-x402-1dc6dce5/badge.svg)](https://www.tensorblock.co/mcp/servers/github-gewenbo01-debug-tokenrisk-x402-1dc6dce5)
+
 Live zero-API-key ERC-20 & Base token risk engine combining **On-Chain EVM RPC**, **GoPlus Security**, **DexScreener Liquidity**, and **Honeypot.is Simulation** into one deterministic `ALLOW / WARN / BLOCK` pre-trade verdict.
 
 ## Links
