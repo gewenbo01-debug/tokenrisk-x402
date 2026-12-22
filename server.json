@@ -1,7 +1,7 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.gewenbo01-debug/tokenrisk-x402",
-  "description": "Base Token Watch & cursor diff, multi-oracle EVM/Solana honeypot guard & live Solana wallet RPC via MCP & x402.",
+  "description": "Base Token Watch & diff, multi-oracle EVM/Solana rug guard & Solana RPC via MCP & x402.",
   "repository": {
     "url": "https://github.com/gewenbo01-debug/tokenrisk-x402",
     "source": "github"
