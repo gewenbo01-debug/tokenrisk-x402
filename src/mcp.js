@@ -114,6 +114,8 @@ export const MCP_TOOLS = [
       properties: {
         token: {
           type: "string",
+          pattern: "^0x[0-9a-fA-F]{40}$",
+          maxLength: 42,
           description: "Base ERC-20 contract address (0x + 40 hex characters)",
         },
       },
@@ -131,11 +133,14 @@ export const MCP_TOOLS = [
       properties: {
         tokens: {
           type: "array",
-          items: { type: "string" },
+          minItems: 1,
+          maxItems: 10,
+          items: { type: "string", pattern: "^0x[0-9a-fA-F]{40}$", maxLength: 42 },
           description: "Array of 1 to 10 Base ERC-20 contract addresses",
         },
         cursor: {
           type: "string",
+          maxLength: 16384,
           description: "Optional nextCursor returned by a prior base_token_watch_diff call",
         },
       },
