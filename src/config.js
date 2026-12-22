@@ -1,7 +1,7 @@
 export const PORT = Number(process.env.PORT || 3000);
 export const SERVICE_ID = "io.github.gewenbo01-debug/tokenrisk-x402";
 export const SERVICE_NAME = "TokenRisk x402";
-export const SERVICE_VERSION = "1.2.0";
+export const SERVICE_VERSION = "1.3.0";
 export const CANONICAL_URL = "https://tokenrisk.psyverse.fun";
 export const GITHUB_REPO_URL = "https://github.com/gewenbo01-debug/tokenrisk-x402";
 export const GLAMA_CONNECTOR_URL = "https://glama.ai/mcp/connectors/io.github.gewenbo01-debug/tokenrisk-x402";
@@ -24,6 +24,10 @@ export const PRICING = {
   poolAuditAtomic: "15000", // $0.015 USDC (6 decimals) on Base
   solanaWalletUsd: 0.003,
   solanaWalletAtomic: "3000", // $0.003 USDC (6 decimals) on Base
+  baseWatchUsd: 0.003,
+  baseWatchAtomic: "3000", // $0.003 USDC (6 decimals) on Base
+  baseWatchDiffUsd: 0.005,
+  baseWatchDiffAtomic: "5000", // $0.005 USDC (6 decimals) on Base
   kitUsd: 29,
 };
 

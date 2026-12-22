@@ -9,12 +9,13 @@
  */
 
 import readline from "node:readline";
+import { diffBaseTokenWatch, inspectBaseTokenWatch } from "../src/baseWatch.js";
 import { handleMcpRequest } from "../src/mcp.js";
 import { analyzeTokenRisk } from "../src/riskEngine.js";
 import { fetchSolanaWalletBalances } from "../src/solanaWallet.js";
 
 function parseArgs(argv) {
-  const out = { stdio: false, chain: "", scan: "", pool: "", solanaWallet: "", includeZero: false };
+  const out = { stdio: false, chain: "", scan: "", pool: "", solanaWallet: "", watch: "", watchDiff: "", cursor: "", includeZero: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--stdio") out.stdio = true;
@@ -22,6 +23,9 @@ function parseArgs(argv) {
     else if (a === "--scan" && argv[i + 1]) out.scan = argv[++i];
     else if (a === "--pool" && argv[i + 1]) out.pool = argv[++i];
     else if (a === "--solana-wallet" && argv[i + 1]) out.solanaWallet = argv[++i];
+    else if (a === "--watch" && argv[i + 1]) out.watch = argv[++i];
+    else if (a === "--watch-diff" && argv[i + 1]) out.watchDiff = argv[++i];
+    else if (a === "--cursor" && argv[i + 1]) out.cursor = argv[++i];
     else if (a === "--include-zero") out.includeZero = true;
   }
   return out;
@@ -44,6 +48,20 @@ if (args.stdio) {
       );
     }
   });
+} else if (args.watch) {
+  const result = await inspectBaseTokenWatch({ token: args.watch });
+  if (!result.ok) {
+    console.error(JSON.stringify(result, null, 2));
+    process.exit(1);
+  }
+  console.log(JSON.stringify(result, null, 2));
+} else if (args.watchDiff) {
+  const result = await diffBaseTokenWatch({ tokens: args.watchDiff, cursor: args.cursor });
+  if (!result.ok) {
+    console.error(JSON.stringify(result, null, 2));
+    process.exit(1);
+  }
+  console.log(JSON.stringify(result, null, 2));
 } else if (args.solanaWallet) {
   const result = await fetchSolanaWalletBalances({ wallet: args.solanaWallet, includeZero: args.includeZero });
   if (!result.ok) {

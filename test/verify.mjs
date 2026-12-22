@@ -4,6 +4,7 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { diffBaseTokenWatch, inspectBaseTokenWatch } from "../src/baseWatch.js";
 import { analyzeTokenRisk } from "../src/riskEngine.js";
 import { routeRequest } from "../src/router.js";
 import { fetchSolanaWalletBalances } from "../src/solanaWallet.js";
@@ -239,7 +240,41 @@ function mockFetch(url, opts = {}) {
     );
   }
   if (body.method === "eth_getCode") {
-    return Promise.resolve(new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: "0x60806040" }), { status: 200 }));
+    const target = String(body.params?.[0] || "").toLowerCase();
+    if (target === SCAM_ADDR) {
+      return Promise.resolve(new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: "0x" }), { status: 200 }));
+    }
+    return Promise.resolve(new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: "0x6080604040c10f19" }), { status: 200 }));
+  }
+  if (body.method === "eth_getStorageAt") {
+    const slot = String(body.params?.[1] || "").toLowerCase();
+    const isImpl = slot.startsWith("0x360894");
+    const val = isImpl
+      ? "0x0000000000000000000000002ce6311ddae708829bc0784c967b7d77d19fd779"
+      : "0x0000000000000000000000000000000000000000000000000000000000000000";
+    return Promise.resolve(new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: val }), { status: 200 }));
+  }
+  if (body.method === "eth_call") {
+    const dataHex = String(body.params?.[0]?.data || "").toLowerCase();
+    const target = String(body.params?.[0]?.to || "").toLowerCase();
+    if (dataHex === "0x313ce567") {
+      return Promise.resolve(new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: "0x" + (6n).toString(16).padStart(64, "0") }), { status: 200 }));
+    }
+    if (dataHex === "0x18160ddd") {
+      const supply = target === SCAM_ADDR ? 1_000_000n : 3_500_000_000_000_000n;
+      return Promise.resolve(new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: "0x" + supply.toString(16).padStart(64, "0") }), { status: 200 }));
+    }
+    if (dataHex === "0x8da5cb5b") {
+      const ownerWord =
+        target === SCAM_ADDR
+          ? "0x0000000000000000000000009999999999999999999999999999999999999999"
+          : "0x0000000000000000000000000000000000000000000000000000000000000000";
+      return Promise.resolve(new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: ownerWord }), { status: 200 }));
+    }
+    if (dataHex === "0x5c975abb") {
+      return Promise.resolve(new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: "0x" + (target === SCAM_ADDR ? "1" : "0").padStart(64, "0") }), { status: 200 }));
+    }
+    return Promise.resolve(new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: "0x" }), { status: 200 }));
   }
   if (body.method === "eth_getTransactionReceipt") {
     return Promise.resolve(
@@ -379,13 +414,55 @@ try {
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
     })
   ).json();
-  assert.equal(mcpList.result.tools.length, 5);
+  assert.equal(mcpList.result.tools.length, 7);
   assert.equal(mcpList.result.tools[0].annotations.readOnlyHint, true);
   assert.equal(mcpList.result.tools[4].name, "get_solana_wallet_balances");
+  assert.equal(mcpList.result.tools[5].name, "base_token_watch");
+  assert.equal(mcpList.result.tools[6].name, "base_token_watch_diff");
+
+  const watchSample = await (await fetch(`${base}/api/sample/base-token-watch`)).json();
+  assert.equal(watchSample.sample, true);
+  assert.equal(watchSample.decimals, 6);
+  assert.equal(watchSample.totalSupplyFormatted, "3500000000");
+  assert.equal(watchSample.eip1967.isProxy, true);
+  assert.equal(watchSample.verdict, "GREEN");
+
+  const watchDiffSample = await (await fetch(`${base}/api/sample/base-token-watch-diff`)).json();
+  assert.equal(watchDiffSample.sample, true);
+  assert.equal(watchDiffSample.tokenCount, 2);
+  assert.ok(watchDiffSample.nextCursor);
+
+  const watchDiffSecond = await diffBaseTokenWatch(
+    { tokens: [USDC_BASE, SCAM_ADDR], cursor: watchDiffSample.nextCursor },
+    { fetchFn: mockFetch }
+  );
+  assert.equal(watchDiffSecond.ok, true);
+  assert.equal(watchDiffSecond.hasPreviousCursor, true);
+  assert.equal(watchDiffSecond.changedCount, 0);
+
+  const unpaidWatch = await fetch(`${base}/api/base/token-watch`);
+  assert.equal(unpaidWatch.status, 402);
+  assert.equal((await unpaidWatch.json()).accepts[0].amount, "3000");
+
+  const unpaidWatchDiff = await fetch(`${base}/api/base/token-watch/diff`, { method: "POST", body: "{}" });
+  assert.equal(unpaidWatchDiff.status, 402);
+  assert.equal((await unpaidWatchDiff.json()).accepts[0].amount, "5000");
+
+  const badWatch = await fetch(`${base}/api/base/token-watch?token=invalid`, {
+    headers: { "PAYMENT-SIGNATURE": Buffer.from(JSON.stringify({ x402Version: 2 })).toString("base64") },
+  });
+  assert.equal(badWatch.status, 400);
+
+  const badWatchDiff = await fetch(`${base}/api/base/token-watch/diff?tokens=invalid`, {
+    headers: { "PAYMENT-SIGNATURE": Buffer.from(JSON.stringify({ x402Version: 2 })).toString("base64") },
+  });
+  assert.equal(badWatchDiff.status, 400);
 
   const x402Doc = await (await fetch(`${base}/.well-known/x402.json`)).json();
   assert.ok(x402Doc.sampleUrl.includes("/api/sample/token-risk"));
   assert.ok(x402Doc.resources.some((r) => r.endsWith("/api/solana-wallet")));
+  assert.ok(x402Doc.resources.some((r) => r.endsWith("/api/base/token-watch")));
+  assert.ok(x402Doc.resources.some((r) => r.endsWith("/api/base/token-watch/diff")));
   assert.equal(x402Doc.resources.some((r) => r.includes("/sample/") || r.includes("quick")), false);
 
   const tok = issueOrderToken({ payer: "0x1", chain: "base", txHash: "0x2", amountUsd: 29 });

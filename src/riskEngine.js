@@ -80,7 +80,7 @@ export function normalizeTokenInput(input = {}) {
   return { ok: true, chain, address: address.toLowerCase() };
 }
 
-async function fetchWithTimeout(url, options = {}, timeoutMs = 4500, fetchFn = fetch) {
+export async function fetchWithTimeout(url, options = {}, timeoutMs = 4500, fetchFn = fetch) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -90,7 +90,7 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 4500, fetchFn = f
   }
 }
 
-function decodeAbiString(hex) {
+export function decodeAbiString(hex) {
   if (!hex || typeof hex !== "string" || !hex.startsWith("0x") || hex.length < 66) return null;
   const clean = hex.slice(2);
   try {
@@ -114,19 +114,19 @@ function decodeAbiString(hex) {
   return null;
 }
 
-function decodeAbiAddress(hex) {
+export function decodeAbiAddress(hex) {
   if (!hex || typeof hex !== "string" || !hex.startsWith("0x") || hex.length < 66) return null;
   const addr = "0x" + hex.slice(-40).toLowerCase();
   if (/^0x0{40}$/.test(addr)) return "0x0000000000000000000000000000000000000000";
   return addr;
 }
 
-function decodeAbiBool(hex) {
+export function decodeAbiBool(hex) {
   if (!hex || typeof hex !== "string" || !hex.startsWith("0x") || hex.length < 66) return null;
   return BigInt(hex.slice(0, 66)) !== 0n;
 }
 
-function decodeAbiUint(hex) {
+export function decodeAbiUint(hex) {
   if (!hex || typeof hex !== "string" || !hex.startsWith("0x") || hex.length < 66) return null;
   try {
     return BigInt(hex.slice(0, 66));
@@ -135,7 +135,7 @@ function decodeAbiUint(hex) {
   }
 }
 
-async function rpcCall(rpcUrl, method, params, fetchFn) {
+export async function rpcCall(rpcUrl, method, params, fetchFn) {
   const res = await fetchWithTimeout(
     rpcUrl,
     {

@@ -32,6 +32,8 @@ export function buildX402Discovery(baseUrl = CANONICAL_URL) {
       `${baseUrl}/api/token-risk`,
       `${baseUrl}/api/pool-audit`,
       `${baseUrl}/api/solana-wallet`,
+      `${baseUrl}/api/base/token-watch`,
+      `${baseUrl}/api/base/token-watch/diff`,
     ],
     sampleUrl: `${baseUrl}/api/sample/token-risk?chain=base&address=0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`,
     accepts: paidChallenge.accepts,
@@ -101,6 +103,17 @@ export function buildAgentCard(baseUrl = CANONICAL_URL) {
           "wallet=vines1vzrYbzLMRdu58ou5XTby4qAqVRLmqo36NKPTg",
         ],
       },
+      {
+        id: "base-token-watch",
+        name: "Base Token Watch & Cursor Diff",
+        description:
+          "Live Base RPC ERC-20 state (decimals, totalSupply, owner, paused, EIP-1967 proxy slots), eligible DEX pair, risk score & stateless cursor diff for 1-10 tokens ($0.003-$0.005 Base USDC).",
+        tags: ["base", "token-watch", "eip1967", "rpc", "diff", "base-usdc"],
+        examples: [
+          "token=0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "tokens=0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913,0x4200000000000000000000000000000000000006",
+        ],
+      },
     ],
     payment: {
       protocol: "x402",
@@ -152,6 +165,39 @@ export function buildOpenApiSpec(baseUrl = CANONICAL_URL) {
             },
           ],
           responses: { 200: { description: "Sample JSON output matching /api/solana-wallet" } },
+        },
+      },
+      "/api/sample/base-token-watch": {
+        get: {
+          summary: "Free live sample Base Token Watch RPC + EIP-1967 + DEX pair output",
+          security: [],
+          parameters: [
+            {
+              name: "token",
+              in: "query",
+              required: false,
+              schema: { type: "string", example: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" },
+            },
+          ],
+          responses: { 200: { description: "Sample JSON output matching /api/base/token-watch" } },
+        },
+      },
+      "/api/sample/base-token-watch-diff": {
+        get: {
+          summary: "Free live sample Base Token Watch Diff cursor snapshot for 1-10 ERC-20 tokens",
+          security: [],
+          parameters: [
+            {
+              name: "tokens",
+              in: "query",
+              required: false,
+              schema: {
+                type: "string",
+                example: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913,0x4200000000000000000000000000000000000006",
+              },
+            },
+          ],
+          responses: { 200: { description: "Sample JSON output matching /api/base/token-watch/diff" } },
         },
       },
       "/api/token-quick": {
@@ -295,6 +341,119 @@ export function buildOpenApiSpec(baseUrl = CANONICAL_URL) {
           },
         },
       },
+      "/api/base/token-watch": {
+        get: {
+          summary: "Paid x402 Base Token Watch: RPC state, EIP-1967, eligible DEX pair & risk score ($0.003 Base USDC)",
+          "x-payment-info": {
+            protocols: [{ x402: { network: "eip155:8453", asset: "USDC" } }],
+            price: { mode: "fixed", amount: "0.003", currency: "USD" },
+          },
+          parameters: [
+            {
+              name: "token",
+              in: "query",
+              required: true,
+              schema: { type: "string", example: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" },
+            },
+          ],
+          responses: {
+            200: { description: "Settled Base Token Watch evidence & risk JSON" },
+            400: { description: "Invalid Base ERC-20 address (never charged)" },
+            402: { description: "x402 Payment Required ($0.003 Base USDC)" },
+          },
+        },
+        post: {
+          summary: "Paid x402 Base Token Watch via POST ($0.003 Base USDC)",
+          "x-payment-info": {
+            protocols: [{ x402: { network: "eip155:8453", asset: "USDC" } }],
+            price: { mode: "fixed", amount: "0.003", currency: "USD" },
+          },
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["token"],
+                  properties: {
+                    token: { type: "string", example: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            200: { description: "Settled Base Token Watch evidence & risk JSON" },
+            400: { description: "Invalid Base ERC-20 address (never charged)" },
+            402: { description: "x402 Payment Required ($0.003 Base USDC)" },
+          },
+        },
+      },
+      "/api/base/token-watch/diff": {
+        get: {
+          summary: "Paid x402 Base Token Watch Diff for 1-10 ERC-20 tokens with cursor ($0.005 Base USDC)",
+          "x-payment-info": {
+            protocols: [{ x402: { network: "eip155:8453", asset: "USDC" } }],
+            price: { mode: "fixed", amount: "0.005", currency: "USD" },
+          },
+          parameters: [
+            {
+              name: "tokens",
+              in: "query",
+              required: true,
+              schema: {
+                type: "string",
+                example: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913,0x4200000000000000000000000000000000000006",
+              },
+            },
+            {
+              name: "cursor",
+              in: "query",
+              required: false,
+              schema: { type: "string", example: "" },
+            },
+          ],
+          responses: {
+            200: { description: "Settled Base Token Watch cursor diff JSON" },
+            400: { description: "Invalid Base ERC-20 tokens or cursor (never charged)" },
+            402: { description: "x402 Payment Required ($0.005 Base USDC)" },
+          },
+        },
+        post: {
+          summary: "Paid x402 Base Token Watch Diff via POST ($0.005 Base USDC)",
+          "x-payment-info": {
+            protocols: [{ x402: { network: "eip155:8453", asset: "USDC" } }],
+            price: { mode: "fixed", amount: "0.005", currency: "USD" },
+          },
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["tokens"],
+                  properties: {
+                    tokens: {
+                      type: "array",
+                      items: { type: "string" },
+                      example: [
+                        "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                        "0x4200000000000000000000000000000000000006",
+                      ],
+                    },
+                    cursor: { type: "string", example: "" },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            200: { description: "Settled Base Token Watch cursor diff JSON" },
+            400: { description: "Invalid Base ERC-20 tokens or cursor (never charged)" },
+            402: { description: "x402 Payment Required ($0.005 Base USDC)" },
+          },
+        },
+      },
       "/api/kit-manifest": {
         get: { summary: "Inspect $29 DeFi Bot Pre-Trade Guard Kit manifest", security: [], responses: { 200: { description: "Manifest JSON" } } },
       },
@@ -317,6 +476,10 @@ export function buildLlmsTxt(baseUrl = CANONICAL_URL) {
 - Free Quick Scan (Solana SPL): GET ${baseUrl}/api/token-quick?chain=solana&address=EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v
 - Free Sample Output (Token Risk): GET ${baseUrl}/api/sample/token-risk
 - Free Sample Output (Solana Wallet): GET ${baseUrl}/api/sample/solana-wallet
+- Free Sample Output (Base Token Watch): GET ${baseUrl}/api/sample/base-token-watch
+- Free Sample Output (Base Token Watch Diff): GET ${baseUrl}/api/sample/base-token-watch-diff
+- Paid x402 Base Token Watch ($0.003 Base USDC): GET/POST ${baseUrl}/api/base/token-watch?token=0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913
+- Paid x402 Base Token Watch Diff ($0.005 Base USDC): GET/POST ${baseUrl}/api/base/token-watch/diff?tokens=0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913,0x4200000000000000000000000000000000000006
 - Paid x402 Token Risk Audit ($0.005 Base USDC): GET/POST ${baseUrl}/api/token-risk?chain=base&address=0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913
 - Paid x402 Pool Liquidity Audit ($0.015 Base USDC): GET/POST ${baseUrl}/api/pool-audit?chain=base&address=0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913
 - Paid x402 Live Solana Wallet & SPL Holdings ($0.003 Base USDC, No API Key): GET/POST ${baseUrl}/api/solana-wallet?wallet=vines1vzrYbzLMRdu58ou5XTby4qAqVRLmqo36NKPTg

@@ -22,6 +22,61 @@ export function buildPaymentRequirements({ amountAtomic, resourceUrl, descriptio
 }
 
 const ROUTE_BAZAAR_META = {
+  "/api/base/token-watch": {
+    category: "data",
+    tags: ["base", "erc20", "token-watch", "eip1967", "rpc", "dexscreener", "base-usdc", "x402"],
+    queryParamsExample: {
+      token: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+    },
+    outputExample: {
+      chain: "base",
+      chainId: 8453,
+      token: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+      symbol: "USDC",
+      decimals: 6,
+      totalSupplyFormatted: "3500000000",
+      owner: "0x0000000000000000000000000000000000000000",
+      paused: false,
+      eip1967: { isProxy: true, implementation: "0x2ce6311ddae708829bc0784c967b7d77d19fd779", admin: null },
+      riskScore: 15,
+      verdict: "GREEN",
+      nextCheckAt: "2026-12-22T13:30:00.000Z",
+    },
+    schemaProperties: {
+      token: {
+        type: "string",
+        description: "Base ERC-20 contract address (0x + 40 hex characters)",
+      },
+    },
+    requiredParams: ["token"],
+  },
+  "/api/base/token-watch/diff": {
+    category: "data",
+    tags: ["base", "erc20", "token-watch", "diff", "cursor", "liquidity", "base-usdc", "x402"],
+    queryParamsExample: {
+      tokens: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913,0x4200000000000000000000000000000000000006",
+    },
+    outputExample: {
+      chain: "base",
+      chainId: 8453,
+      tokenCount: 2,
+      changedCount: 0,
+      changes: [],
+      nextCursor: "eyJ2IjoxfQ",
+      nextCheckAt: "2026-12-22T13:30:00.000Z",
+    },
+    schemaProperties: {
+      tokens: {
+        type: "string",
+        description: "Comma-separated 1 to 10 Base ERC-20 contract addresses (0x + 40 hex)",
+      },
+      cursor: {
+        type: "string",
+        description: "Optional base64url nextCursor from previous check to return only actual changes",
+      },
+    },
+    requiredParams: ["tokens"],
+  },
   "/api/solana-wallet": {
     category: "data",
     tags: ["solana", "spl-token", "token-2022", "wallet-balances", "rpc", "base-usdc", "mcp", "x402"],

@@ -222,6 +222,7 @@ export function renderHomePage() {
       <button class="btn btn-ghost" onclick="setDemo('base','0x940181a94A35A4569E4529A3CDfB74e38FD98631')">Base AERO</button>
       <button class="btn btn-ghost" onclick="setDemo('base','0x0b3e328455c4059EEb9e3f84b5543F74E24e7E1b')">Base VIRTUAL</button>
       <button class="btn btn-ghost" onclick="runSolanaWalletSample()">Solana Wallet RPC Sample</button>
+      <button class="btn btn-ghost" onclick="runBaseWatchSample()">Base Token Watch Sample</button>
       <a class="btn btn-ghost" id="reportLink" href="/report?chain=base&address=0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913">Shareable Report</a>
     </div>
     <pre id="scanOut">Click "Audit Token" to inspect live taxes, ownership, DEX liquidity & pre-trade verdict.</pre>
@@ -237,8 +238,12 @@ export function renderHomePage() {
       <p class="muted"><code>GET/POST /api/solana-wallet</code> queries live Solana mainnet RPC (no API key) for native SOL + SPL & Token-2022 holdings, sorted known-first.</p>
     </div>
     <div class="card">
-      <h3>5 Read-Only MCP + $0.015 Pool Audit</h3>
-      <p class="muted">Connect <code>${CANONICAL_URL}/mcp</code> (5 tools) or call <code>/api/pool-audit</code> & <code>npx -y github:gewenbo01-debug/tokenrisk-x402 --solana-wallet ...</code>.</p>
+      <h3>$0.003 Base Token Watch + $0.005 Diff</h3>
+      <p class="muted"><code>/api/base/token-watch</code> & <code>/api/base/token-watch/diff</code> probe Base RPC (EIP-1967, owner, paused, totalSupply), eligible DEX LP & cursor diff for 1–10 tokens.</p>
+    </div>
+    <div class="card">
+      <h3>7 Read-Only MCP + $0.015 Pool Audit</h3>
+      <p class="muted">Connect <code>${CANONICAL_URL}/mcp</code> (7 tools) or call <code>/api/pool-audit</code> & <code>npx -y github:gewenbo01-debug/tokenrisk-x402 --watch ...</code>.</p>
     </div>
   </section>
 
@@ -310,6 +315,19 @@ async function runSolanaWalletSample() {
     out.textContent = JSON.stringify(d, null, 2);
   } catch (e) {
     out.textContent = "Solana wallet lookup failed: " + e.message;
+  }
+}
+async function runBaseWatchSample() {
+  const out = document.getElementById("scanOut");
+  out.textContent = "Querying live Base mainnet RPC (EIP-1967, owner, paused, totalSupply) & DexScreener...";
+  try {
+    const addr = document.getElementById("addrInput").value.trim();
+    const q = /^0x[0-9a-fA-F]{40}$/.test(addr) ? "?token=" + encodeURIComponent(addr) : "";
+    const r = await fetch("/api/sample/base-token-watch" + q);
+    const d = await r.json();
+    out.textContent = JSON.stringify(d, null, 2);
+  } catch (e) {
+    out.textContent = "Base Token Watch failed: " + e.message;
   }
 }
 async function runScan() {

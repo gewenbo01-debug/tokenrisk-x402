@@ -3,6 +3,7 @@
  */
 
 import { SERVICE_ID, SERVICE_NAME, SERVICE_VERSION } from "./config.js";
+import { diffBaseTokenWatch, inspectBaseTokenWatch } from "./baseWatch.js";
 import { analyzeTokenRisk } from "./riskEngine.js";
 import { fetchSolanaWalletBalances } from "./solanaWallet.js";
 
@@ -101,6 +102,45 @@ export const MCP_TOOLS = [
       },
     },
   },
+  {
+    name: "base_token_watch",
+    description:
+      "Inspect live Base mainnet RPC state for one ERC-20 token (decimals, totalSupply, owner, paused, EIP-1967 proxy implementation/admin slots, bytecode selectors), eligible Base DEX pair, and hourly GREEN/AMBER/RED risk score.",
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["token"],
+      properties: {
+        token: {
+          type: "string",
+          description: "Base ERC-20 contract address (0x + 40 hex characters)",
+        },
+      },
+    },
+  },
+  {
+    name: "base_token_watch_diff",
+    description:
+      "Cursor-based Base ERC-20 state and DEX liquidity diff across 1 to 10 tokens. Returns only actual state/liquidity changes against a supplied nextCursor, plus a fresh nextCursor for hourly monitoring.",
+    annotations: READONLY_ANNOTATIONS,
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["tokens"],
+      properties: {
+        tokens: {
+          type: "array",
+          items: { type: "string" },
+          description: "Array of 1 to 10 Base ERC-20 contract addresses",
+        },
+        cursor: {
+          type: "string",
+          description: "Optional nextCursor returned by a prior base_token_watch_diff call",
+        },
+      },
+    },
+  },
 ];
 
 export async function handleMcpRequest(body, deps = {}) {
@@ -157,6 +197,31 @@ export async function handleMcpRequest(body, deps = {}) {
           result: {
             content: [{ type: "text", text: JSON.stringify(walletRes, null, 2) }],
             structuredContent: walletRes,
+          },
+        };
+      }
+
+      if (toolName === "base_token_watch" || toolName === "base_token_watch_diff") {
+        const watchRes =
+          toolName === "base_token_watch"
+            ? await inspectBaseTokenWatch({ token: args.token || args.address }, { fetchFn })
+            : await diffBaseTokenWatch({ tokens: args.tokens, cursor: args.cursor }, { fetchFn });
+        if (!watchRes.ok) {
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: {
+              isError: true,
+              content: [{ type: "text", text: `Validation error: ${watchRes.error}` }],
+            },
+          };
+        }
+        return {
+          jsonrpc: "2.0",
+          id,
+          result: {
+            content: [{ type: "text", text: JSON.stringify(watchRes, null, 2) }],
+            structuredContent: watchRes,
           },
         };
       }

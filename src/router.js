@@ -18,6 +18,14 @@ import {
 } from "./discovery.js";
 import { handleMcpRequest } from "./mcp.js";
 import { renderBadgeSvg, renderGuidePage, renderHomePage, renderReportPage } from "./pages.js";
+import {
+  DEFAULT_WATCH_DIFF_TOKENS,
+  DEFAULT_WATCH_TOKEN,
+  diffBaseTokenWatch,
+  inspectBaseTokenWatch,
+  normalizeBaseWatchDiffInput,
+  normalizeBaseWatchInput,
+} from "./baseWatch.js";
 import { analyzeTokenRisk, normalizeTokenInput } from "./riskEngine.js";
 import { fetchSolanaWalletBalances, normalizeSolanaWalletInput } from "./solanaWallet.js";
 import { buildZipBuffer, getKitManifest, verifyOnChainStablecoinOrder, verifyOrderToken } from "./txVerifier.js";
@@ -218,6 +226,19 @@ export async function routeRequest(req, res, deps = {}) {
     return sendJson(res, result.ok ? 200 : 400, { sample: true, ...result }, {}, isHead);
   }
 
+  if (pathname === "/api/sample/base-token-watch" && method === "GET") {
+    const result = await inspectBaseTokenWatch({ token: query.token || query.address || DEFAULT_WATCH_TOKEN }, { fetchFn });
+    return sendJson(res, result.ok ? 200 : 400, { sample: true, ...result }, {}, isHead);
+  }
+
+  if (pathname === "/api/sample/base-token-watch-diff" && method === "GET") {
+    const result = await diffBaseTokenWatch(
+      { tokens: query.tokens || DEFAULT_WATCH_DIFF_TOKENS, cursor: query.cursor },
+      { fetchFn }
+    );
+    return sendJson(res, result.ok ? 200 : 400, { sample: true, ...result }, {}, isHead);
+  }
+
   if (pathname === "/api/token-quick" && method === "GET") {
     const chain = query.chain || "";
     const address = query.address || DEFAULT_SAMPLE_ADDRESS;
@@ -306,6 +327,65 @@ export async function routeRequest(req, res, deps = {}) {
       validateFn: () => normalizeSolanaWalletInput(params),
       invalidReason: "invalid_solana_wallet",
       executeFn: () => fetchSolanaWalletBalances(params, { fetchFn }),
+      formatOutputFn: (result, settle) => ({ paid: true, txHash: settle.txHash, ...result }),
+    });
+  }
+
+  if (pathname === "/api/base/token-watch" && (method === "GET" || method === "POST")) {
+    let bodyObj = {};
+    if (method === "POST") {
+      try {
+        bodyObj = await readJsonBody(req);
+      } catch {
+        // Defer invalid body check until after 402 challenge if unpaid
+      }
+    }
+    const params = {
+      token: query.token || query.address || bodyObj.token || bodyObj.address || "",
+    };
+    return handlePaidX402Route({
+      req,
+      res,
+      isHead,
+      fetchFn,
+      baseUrl,
+      pathname,
+      amountAtomic: PRICING.baseWatchAtomic,
+      description:
+        "Base Token Watch: live Base RPC ERC-20 state (decimals, totalSupply, owner, paused, EIP-1967 proxy slots), eligible DEX pair & hourly risk verdict ($0.003 Base USDC).",
+      validateFn: () => normalizeBaseWatchInput(params),
+      invalidReason: "invalid_base_token",
+      executeFn: () => inspectBaseTokenWatch(params, { fetchFn }),
+      formatOutputFn: (result, settle) => ({ paid: true, txHash: settle.txHash, ...result }),
+    });
+  }
+
+  if (pathname === "/api/base/token-watch/diff" && (method === "GET" || method === "POST")) {
+    let bodyObj = {};
+    if (method === "POST") {
+      try {
+        bodyObj = await readJsonBody(req);
+      } catch {
+        // Defer invalid body check until after 402 challenge if unpaid
+      }
+    }
+    const params = {
+      tokens: query.tokens || query.addresses || bodyObj.tokens || bodyObj.addresses || "",
+      cursor: query.cursor || bodyObj.cursor || "",
+    };
+    return handlePaidX402Route({
+      req,
+      res,
+      isHead,
+      fetchFn,
+      baseUrl,
+      pathname,
+      amountAtomic: PRICING.baseWatchDiffAtomic,
+      description:
+        "Base Token Watch Diff: cursor-based Base ERC-20 state & eligible DEX liquidity diff for 1-10 tokens ($0.005 Base USDC).",
+      validateFn: () => normalizeBaseWatchDiffInput(params),
+      invalidReason: "invalid_base_watch_diff_input",
+      executeFn: () => diffBaseTokenWatch(params, { fetchFn }),
       formatOutputFn: (result, settle) => ({ paid: true, txHash: settle.txHash, ...result }),
     });
   }
